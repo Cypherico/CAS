@@ -25,53 +25,56 @@ button:disabled { cursor: default; opacity: .48; }
 .desktop-header button { border: 1px solid transparent; padding: 5px 9px; background: transparent; border-radius: 4px; font-size: 13px; }
 .desktop-header button:hover { border-color: #ccdadf; background: #e9f0f2; }
 .desktop-header .settings-button { margin-left: auto; }
-#workbench { flex: 1; display: grid; grid-template-columns: clamp(294px, 27vw, 352px) minmax(0, 1fr); }
+#workbench { flex: 1; display: grid; grid-template-columns: clamp(336px, 29vw, 396px) minmax(0, 1fr); }
 .toolbox {
-  background: #e5eaed; border-right: 1px solid var(--border); padding: 18px 18px 22px;
+  background: #e5eaed; border-right: 1px solid var(--border); padding: 18px 16px 22px;
   display: flex; flex-direction: column; align-items: center; gap: 18px;
 }
 .device {
   container-type: inline-size;
-  width: min(100%, 310px); padding: 13px 12px 19px; border-radius: 16px 16px 27px 27px;
+  width: min(100%, 364px); padding: 16px 15px 22px; border-radius: 18px 18px 28px 28px;
   background: linear-gradient(148deg, #39464d, #26343c 72%); border: 1px solid #1d2a31;
   box-shadow: 0 3px 0 #1d2b32, 0 9px 18px #2639432b, inset 0 1px #ffffff37;
 }
-#keypad { display: grid; gap: 10px; }
-.key-zone { display: grid; gap: 4px; }
+#keypad { display: grid; gap: 13px; }
+.key-zone { display: grid; gap: 6px; }
 .key {
-  position: relative; min-width: 0; height: 37px; margin: 0; padding: 4px 0 0; display: grid; place-items: center;
-  background: linear-gradient(#464c5c, #3b4050); color: #fff; border: 1px solid #1a2030; border-radius: 5px;
-  box-shadow: inset 0 1px #ffffff3b, 0 2px 0 #111a21; font-size: 11px; font-weight: 640; touch-action: manipulation;
+  position: relative; min-width: 0; height: 40px; margin: 0; padding: 2px; display: grid; place-items: center;
+  background: linear-gradient(#464c5c, #3b4050); color: #fff; border: 1px solid #1a2030; border-radius: 6px;
+  box-shadow: inset 0 1px #ffffff3b, 0 2px 0 #111a21; font-size: 12px; font-weight: 620; touch-action: manipulation;
 }
 .key:hover { background: #595f73; }
 .key:active, .key.keyboard-pressed, .key[aria-pressed=true] { background: #34758a; box-shadow: none; }
 .key:focus-visible { outline-color: #d6f4ff; z-index: 1; }
-.key .secondary { position: absolute; top: 0; color: #b5d5df; font-size: 8px; line-height: 9px; pointer-events: none; }
-.key svg { width: 15px; height: 11px; stroke: currentColor; stroke-width: 1.6; fill: none; }
-.zone-navigation { grid-template-columns: 46px minmax(0, 1fr) 46px; grid-template-rows: repeat(3, 30px); column-gap: 10px; }
-.zone-navigation .key { height: 30px; }
+.key .secondary { position: absolute; top: 0; color: #b5d5df; font-size: 9px; font-weight: 600; line-height: 1; letter-spacing: .01em; pointer-events: none; }
+.key svg { width: 16px; height: 12px; stroke: currentColor; stroke-width: 1.6; fill: none; }
+.zone-navigation { grid-template-columns: 58px minmax(0, 1fr) 58px; grid-template-rows: repeat(3, 36px); gap: 6px 12px; }
+.zone-navigation .key { height: 36px; font-size: 11.5px; }
+#key-home .primary { font-size: 15px; }
+#key-scratch .primary { font-size: 13px; }
 #key-esc { grid-area: 1 / 1; } #key-scratch { grid-area: 2 / 1; } #key-tab { grid-area: 3 / 1; }
 #key-home { grid-area: 1 / 3; } #key-file { grid-area: 2 / 3; } #key-menu { grid-area: 3 / 3; }
 .touchpad {
   grid-area: 1 / 2 / 4 / 3; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr);
-  border-radius: 13px; border: 2px solid #798097; background: #252936; padding: 1px 3px;
+  border-radius: 14px; border: 2px solid #798097; background: #252936; padding: 3px 4px;
 }
-.touchpad .key { width: 100%; height: 100%; border: 0; background: transparent; box-shadow: none; padding: 0; font-size: 10px; }
+.touchpad .key { width: 100%; height: 100%; border: 0; background: transparent; box-shadow: none; padding: 0; font-size: 10.5px; }
 .touchpad .key:hover, .touchpad .key:active { background: #575e76; }
 #key-up { grid-area: 1 / 2; } #key-left { grid-area: 2 / 1; } #key-right { grid-area: 2 / 3; } #key-down { grid-area: 3 / 2; }
-#key-center { grid-area: 2 / 2; border: 1px solid #82899c; border-radius: 9px; color: #cbdae1; }
-.zone-modifiers { grid-template-columns: repeat(5, 1fr); }
+#key-center { grid-area: 2 / 2; border: 1px solid #82899c; border-radius: 10px; color: #cbdae1; }
+.zone-modifiers { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.zone-modifiers .key { height: 40px; }
 #key-var { grid-column: 4; }
 #key-ctrl { background: #b6ccd4; color: #211639; }
 #key-ctrl[aria-pressed=true], #key-ctrl.keyboard-pressed { background: #286479; color: white; }
-.zone-arithmetic { grid-template-columns: repeat(2, minmax(0, 1fr)) repeat(3, minmax(0, 1.45fr)) repeat(2, minmax(0, 1fr)); gap: 4px; }
-.zone-arithmetic .key { height: min(30px, calc((100cqw - 24px) / 8.35)); font-size: 10px; }
-.zone-arithmetic .digit { background: linear-gradient(#e1e3ed, #caccd9); color: #232734; font-size: 15px; }
+.zone-arithmetic { grid-template-columns: repeat(2, minmax(0, 1.08fr)) repeat(3, minmax(0, 1.32fr)) repeat(2, minmax(0, 1.08fr)); gap: 5px; }
+.zone-arithmetic .key { height: min(39px, calc((100cqw - 30px) / 7.8)); font-size: 11.5px; }
+.zone-arithmetic .digit { background: linear-gradient(#e1e3ed, #caccd9); color: #232734; font-size: 16px; }
 .zone-arithmetic .digit .secondary { color: #2d4a58; }
 .zone-arithmetic .digit:hover { background: #fff; }
-#key-enter { grid-column: span 2; background: #276173; }
-.zone-alphabet { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
-.zone-alphabet .key { height: min(28px, calc((100cqw - 32px) / 9)); padding: 0; font-size: 10px; background: #4e546b; }
+#key-enter { grid-column: span 2; background: #276173; font-size: 12px; }
+.zone-alphabet { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 5px; }
+.zone-alphabet .key { height: min(31px, calc((100cqw - 40px) / 9)); padding: 0; font-size: 11px; background: #4e546b; }
 .zone-alphabet .key:hover { background: #666c88; }
 #key-v { grid-column: 2; } #key-space { grid-column: span 2; }
 
@@ -225,10 +228,12 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
   .paper { height: 55dvh; min-height: 350px; }
 }
 @media (max-height: 710px) and (min-width: 681px) {
-  #keypad { gap: 7px; }
-  .key { height: 31px; }
-  .zone-navigation { grid-template-rows: repeat(3, 25px); }
-  .zone-navigation .key { height: 25px; }
+  #keypad { gap: 8px; }
+  .key { height: 34px; }
+  .zone-navigation { grid-template-rows: repeat(3, 29px); }
+  .zone-navigation .key { height: 29px; }
+  .zone-modifiers .key { height: 34px; }
+  .zone-arithmetic .key { height: min(33px, calc((100cqw - 30px) / 7.8)); }
   .touchpad .key { height: 100%; }
 }
 @media (forced-colors: active) {
@@ -238,12 +243,13 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 }
 
 .key { padding: 0; }
-.key:has(.secondary:not(:empty)) { grid-template-rows: auto auto; align-content: center; gap: 1px; padding: 1px; }
+.key:has(.secondary:not(:empty)) { grid-template-rows: auto auto; align-content: center; justify-items: center; gap: 3px; padding: 3px 2px; }
 .key .primary { line-height: 1; white-space: nowrap; }
 .key .secondary { position: static; max-width: 100%; line-height: 1; white-space: nowrap; }
 .key .secondary:empty { display: none; }
-.zone-arithmetic .secondary { font-size: 7px; }
-#key-power .secondary, #key-square .secondary { font-size: 9px; }
+.zone-arithmetic .secondary { font-size: 8.5px; }
+#key-equals .secondary, #key-book .secondary { font-size: 8px; }
+#key-power .secondary, #key-square .secondary { font-size: 9.5px; }
 .paper { grid-template-rows: minmax(0, 1fr) auto auto; }
 #template-preview {
   position: relative; overflow: auto; min-height: 48px; max-height: 172px;
