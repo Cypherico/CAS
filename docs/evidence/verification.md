@@ -13,13 +13,13 @@ Inspected TI-Nspire CX CAS Student Software 6.3.0 on macOS 26.3.1. Used the inst
 | Math templates | In the installed Calculator, the derivative route 4 → 1 put the variable in the denominator and the expression in parentheses. Typing x, Tab, x³, Enter returned 3·x². The supplied palette and keypad reference established the small index on the nth root and the template key placement. Study CAS renders these with MathML, including selectable fields, in the editable line and accepts arrow-key navigation between the positioned fields. |
 | Binomial distributions | The installed Calculator places Binomial PDF, Binomial CDF, Inverse Binomial, and Inverse Binomial N at A–D. Study CAS follows that order and offers scalar and two-row probability matrix results for both inverse commands. |
 | Bounds and analysis | The installed Graphs view and supplied screenshot showed a live dashed guide and a lower-bound prompt. Study CAS uses a two-click lower/upper-bound workflow alongside typed bounds, shaded integrals and bounded areas, and on-plot extrema labels. Pointer zoom and drag-to-pan were verified in Study CAS. |
-| Startup and deletion | Study CAS intentionally starts blank and keeps active work in memory. Browser tests cover opening and closing bracket deletion at the selected caret, including forward Delete and the virtual keypad. |
+| Startup and deletion | The earlier build inspected in this comparison opened blank. Current browsers recover the active document, as detailed below. Browser tests cover opening and closing bracket deletion at the selected caret, including forward Delete and the virtual keypad. |
 
 The original signed integral and extrema values, bracket/slot caret positions, system fixtures, and persistence checks were tested with independent expectations on the local app. A complete menu, key, and cross-platform differential audit remains open.
 
 ## Browser workflows
 
-Playwright passed in headless Chrome against the loopback distribution. Tests cover both menu-chord code paths, numbered and lettered routes, bracket pairing and deletion, system dialog validation and cancellation, three-equation solving, decimal linear coefficients, graphical nth-root and derivative templates, graph point labels, two-click range selection, integral shading retained after zoom and pan, numeric and expression-based window entry, manual document import/export, blank reload with legacy storage retained, RAD/DEG, and offline calculation. All 19 formula tiles were measured for clipping at 1280 × 900 and 390 × 844 and their palettes visually reviewed. Tests also cover a held Mac modifier, spatial arrow navigation, undo/redo, and restoring an empty field after deletion.
+Playwright passed in headless Chrome against the loopback distribution. Tests cover both menu-chord code paths, numbered and lettered routes, bracket pairing and deletion, system dialog validation and cancellation, three-equation solving, decimal linear coefficients, graphical nth-root and derivative templates, graph point labels, two-click range selection, integral shading retained after zoom and pan, numeric and expression-based window entry, manual document import/export, legacy storage recovery, RAD/DEG, and offline calculation. All 19 formula tiles were measured for clipping at 1280 × 900 and 390 × 844 and their palettes visually reviewed. Tests also cover a held Mac modifier, spatial arrow navigation, undo/redo, and restoring an empty field after deletion.
 
 [Workspace screenshot](workbench.png) · [Browser smoke test](../../scripts/browser-smoke.mjs) · [Methods tests](../../tests/methods.test.mjs) · [Compatibility notes](../../compatibility/methods.md)
 
@@ -78,3 +78,19 @@ Multiple-regression checks use a design with independently derived coefficients 
 Sinusoidal and logistic regression checks recover coefficients from independently sampled curves. Fixtures cover unequally spaced inputs with an initial period, category and frequency filters, residuals, and saved sinusoidal equations evaluated in degree mode. The browser workflow opens the logistic regression wizard from the spreadsheet Statistics menu and checks its result columns.
 
 The rebuilt macOS app's JavaScriptCore calculator returned a logistic rate within 7×10⁻¹⁰ of the reference value and the exact roots 1, 2 and 3 for a cubic test equation.
+
+### Browser document recovery
+
+On deployed revision `71017e8`, an offline reload reset a document from DEG to RAD and lost its history and unfinished `2+` entry. The updated distribution restores all three and can calculate while offline. The full Chromium and WebKit workflows also verify active Graphs page recovery, stored graph equations, a Calculator template cursor position, legacy local document recovery, and protection against an older tab overwriting a newer save. The browser keeps one recovery copy for its current origin and profile. [Document tests](../../tests/session.test.mjs) · [Browser smoke test](../../scripts/browser-smoke.mjs)
+
+On Apple silicon with Node 24.11.1 and headless Chromium, a loopback test of the old build and the recovery build measured median/95th-percentile warm calculator response of 1.4/2.7 ms and 1.3/2.3 ms, respectively, across 105 operations per build. The median/95th-percentile input handler time was 0.2/0.3 ms in both builds across 300 edits per build. The browser grouped the edits into one 10.1 KB write per run, with each measured storage write taking 0.2–0.4 ms. These timings describe the tested short expressions and document size.
+
+## Command spacing and template boundaries
+
+The previous Calculator mirror gave lowercase `tangentline` about 6 pixels less width than its displayed `tangentLine` spelling at the default desktop font size. The last letter overlapped the opening bracket. `ncr` had a similar gap of about 4.5 pixels. The stored editable command spelling and the mirror now agree, so the native caret and the visible text use the same character advances. Chromium and WebKit measured adjoining command and bracket edges for mixed-case calls in both plain and spatial entry. Regression checks also cover bold constants, implied multiplication before a root, coefficients next to powers, and fractions inside function arguments.
+
+## Calculation startup and history latency
+
+Chromium on Apple silicon, measured from Enter keydown to the history DOM update. With a 250 ms delay injected on the worker script and 450 ms of time to enter the expression, the median first calculation across five fresh contexts dropped from 298.2 to 8.3 ms. The dedicated worker starts while the workspace renders and remains available when switching pages with no calculation in progress. The progress message appears after 120 ms. Escape and the existing execution timeout still cancel a pending calculation.
+
+A separate warm-browser run with 200 restored integral results measured about 43 ms before and 17 ms after at the median. The history view now reuses existing rows when adding or rotating through results, and rebuilds them when display precision or the set of defined names changes.

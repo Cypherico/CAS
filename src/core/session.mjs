@@ -79,6 +79,18 @@ export function reduce(state, action) {
     case 'scratch': return applyInput({ ...state, pending: null, inScratch: !state.inScratch, undo: null }, '', 0);
     case 'document': return { ...createSession(action.document), scratch: state.scratch };
     case 'page': return applyInput({ ...state, inScratch: false, pending: null, problem: action.problem, page: action.page, undo: null }, '', 0);
+    case 'closePage': {
+      const problem = state.document.problems[action.problem];
+      if (!problem?.pages[action.page]) return state;
+      const pages = problem.pages.filter((_, index) => index !== action.page);
+      if (!pages.length) pages.push(emptyPage());
+      const problems = state.document.problems.map((item, index) => index === action.problem ? { ...item, pages } : item);
+      const next = { ...state, document: { ...state.document, problems } };
+      if (state.problem !== action.problem) return next;
+      if (state.page > action.page) return { ...next, page: state.page - 1 };
+      if (state.page !== action.page || state.inScratch) return next;
+      return applyInput({ ...next, page: Math.min(state.page, pages.length - 1), pending: null, latch: '', undo: null }, '', 0);
+    }
     case 'addProblem': {
       if (state.document.problems.length >= 32) return { ...state, error: 'Problem limit reached.' };
       const problems = [...state.document.problems, emptyProblem()];

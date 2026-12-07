@@ -32,6 +32,20 @@ export function matrix(rows) {
   return { type: 'matrix', rows };
 }
 
+export function collectionElement(value, indices) {
+  function indexOf(index, length) {
+    const position = integer(index);
+    if (position < 1n || position > BigInt(length)) throw new RangeError('Index is outside the collection bounds.');
+    return Number(position - 1n);
+  }
+  if (value.type === 'list' && indices.length === 1) return value.items[indexOf(indices[0], value.items.length)];
+  if (value.type === 'matrix' && (indices.length === 1 || indices.length === 2)) {
+    const row = value.rows[indexOf(indices[0], value.rows.length)];
+    return indices.length === 1 ? matrix([row]) : row[indexOf(indices[1], row.length)];
+  }
+  throw new TypeError('Use list[index], matrix[row], or matrix[row,column].');
+}
+
 function rowsOf(value) {
   if (!isMatrix(value)) throw new TypeError('Expected a matrix.');
   return value.rows;

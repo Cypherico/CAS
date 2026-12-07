@@ -131,15 +131,78 @@ export function zoomWindow(window, u, v, factor, horizontal = false) {
   };
 }
 
+const graphBoundaries = new WeakMap();
+
+function findBoundaries(expression, args) {
+  const unresolved = { exclusions: [], switches: [] };
+  const visited = new Set();
+  const axis = { type: 'name', name: 'x', at: 0 };
+  const relational = node => node?.type === 'binary' && ['<', '≤', '>', '≥', '=', '≠'].includes(node.op);
+  function inspectCondition(node) {
+    if (node?.type !== 'binary') return;
+    if (['and', 'or'].includes(node.op)) {
+      inspectCondition(node.left);
+      inspectCondition(node.right);
+    } else if (relational(node)) {
+      const chained = relational(node.left);
+      if (chained) inspectCondition(node.left);
+      unresolved.switches.push({ type: 'binary', op: '-', left: chained ? node.left.right : node.left, right: node.right, at: node.at });
+    }
+  }
+  function inspect(node, conditional = false) {
+    if (!node) return;
+    if (node.type === 'binary') {
+      if (node.op === '/' && !conditional) unresolved.exclusions.push(node.right);
+      const substitutes = node.op === '|' && node.right.op === '=';
+      inspect(node.left, conditional || substitutes);
+      if (node.op === '|') inspectCondition(node.right);
+      else inspect(node.right, conditional);
+    } else if (node.type === 'prefix' || node.type === 'postfix') inspect(node.arg, conditional);
+    else if (node.type === 'call' && node.name === 'piecewise') {
+      node.args.forEach((arg, i) => i % 2 ? inspectCondition(arg) : inspect(arg, true));
+    } else if (node.type === 'call' && !['d', 'derivative', 'nderivative'].includes(node.name)) {
+      node.args.forEach(arg => inspect(arg, conditional));
+      const callable = args.variables[node.name];
+      const [argument] = node.args;
+      const key = (conditional ? 'conditional:' : '') + node.name;
+      if (callable?.type === 'callable' && callable.kind === 'func' && callable.params.length === 1 &&
+          callable.params[0] === 'x' && node.args.length === 1 && argument.type === 'name' && argument.name === 'x' &&
+          !visited.has(key) && visited.size < 12) {
+        visited.add(key);
+        inspect(callable.body, conditional);
+      }
+    }
+  }
+  inspect(expression);
+  function resolve(expressions) {
+    const points = new Set();
+    for (const expr of expressions.slice(0, 12)) {
+      try {
+        const { result } = calculate(args, [{ type: 'call', name: 'zeros', args: [expr, axis], at: 0 }]);
+        if (result.type === 'list') {
+          for (const zero of result.items) if (numeric(zero) && Number.isFinite(real(zero))) points.add(real(zero));
+        }
+      } catch { /* Unsupported boundary expressions still use adaptive samples. */ }
+    }
+    return [...points];
+  }
+  return { exclusions: resolve(unresolved.exclusions), switches: resolve(unresolved.switches) };
+}
+
 export function graphFunction(source, variables, settings) {
   const expression = graphExpression(source, variables);
   const args = { source, forceApproximate: true, settings, variables: { ...variables } };
-  return x => {
+  const boundaries = findBoundaries(expression, args);
+  const fn = x => {
+    // A rounded irrational pole may evaluate to a small, nonzero denominator.
+    if (boundaries.exclusions.some(point => Math.abs(x - point) <= 4 * Number.EPSILON * Math.abs(point))) return NaN;
     args.variables.x = approximate(x);
     const { result } = calculate(args, [expression], true);
     if (!numeric(result) && result.type !== 'undef') throw new TypeError('The graph must evaluate to a real number in x.');
     return numeric(result) ? real(result) : NaN;
   };
+  graphBoundaries.set(fn, boundaries);
+  return fn;
 }
 
 export function sampleGraph(fn, minimum, maximum, count) {
@@ -148,6 +211,68 @@ export function sampleGraph(fn, minimum, maximum, count) {
     const x = minimum * (1 - fraction) + maximum * fraction;
     return { x, y: evaluateGraph(fn, x) };
   });
+}
+
+export function sampleCurve(fn, minimum, maximum, count, verticalSpan) {
+  const grid = new Set(Array.from({ length: count + 1 }, (_, i) =>
+    minimum * (1 - i / count) + maximum * (i / count)));
+  const boundaries = graphBoundaries.get(fn);
+  for (const point of [...(boundaries?.exclusions ?? []), ...(boundaries?.switches ?? [])]) {
+    if (minimum < point && point < maximum) grid.add(point);
+  }
+  const jumps = new Set();
+  for (const x of boundaries?.switches ?? []) {
+    if (x <= minimum || x >= maximum) continue;
+    const step = Math.max((maximum - minimum) / 524288, 32 * Number.EPSILON * Math.abs(x));
+    const [a, b, c, d] = [-2, -1, 1, 2].map(scale => evaluateGraph(fn, x + scale * step));
+    const roundoff = 32 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d));
+    if (Math.abs(b - c) > 8 * (Math.abs(a - b) + Math.abs(c - d)) + roundoff) jumps.add(x);
+  }
+  const sample = x => ({ x, y: jumps.has(x) ? NaN : evaluateGraph(fn, x) });
+  const knots = [...grid].sort((a, b) => a - b).map(sample);
+  const points = [knots[0]];
+  const tolerance = verticalSpan / 1000;
+  let extra = count * 3;
+  function refine(left, right, depth, previousError = Infinity) {
+    const x = left.x / 2 + right.x / 2;
+    if (x <= left.x || x >= right.x) { points.push(right); return; }
+    const middle = sample(x);
+    const finite = Number(Number.isFinite(left.y)) + Number(Number.isFinite(middle.y)) + Number(Number.isFinite(right.y));
+    const error = finite === 3 ? Math.abs(middle.y - (left.y / 2 + right.y / 2)) : Infinity;
+    const needsRefinement = finite > 0 && (finite < 3 || error > tolerance);
+    if (needsRefinement && depth < 9 && extra >= 2) {
+      extra -= 2;
+      refine(left, middle, depth + 1, error);
+      refine(middle, right, depth + 1, error);
+    } else {
+      if (needsRefinement && finite === 3 && error >= previousError * 0.7) {
+        // A persistent jump or pole cannot be safely connected by a segment.
+        points.push({ x, y: NaN });
+      } else points.push(middle);
+      points.push(right);
+    }
+  }
+  for (let i = 1; i < knots.length; i++) refine(knots[i - 1], knots[i], 0);
+  return points;
+}
+
+export function graphHoles(fn, window) {
+  const { xMin, xMax, yMin, yMax } = window;
+  const holes = [];
+  for (const x of graphBoundaries.get(fn)?.exclusions ?? []) {
+    if (x < xMin || x > xMax) continue;
+    const step = Math.max((xMax - xMin) / 2048, 1024 * Number.EPSILON * Math.abs(x));
+    const oneSided = sign => {
+      const [far, near, closest] = [1, 1 / 4, 1 / 16].map(scale => evaluateGraph(fn, x + sign * step * scale));
+      return [near + (near - far) / 3, closest + (closest - near) / 3];
+    };
+    const estimates = [...oneSided(-1), ...oneSided(1)];
+    if (!estimates.every(Number.isFinite)) continue;
+    const y = estimates[1] / 2 + estimates[3] / 2;
+    const tolerance = Math.max((yMax - yMin) / 2000, 32 * Number.EPSILON * Math.abs(y));
+    if (y >= yMin && y <= yMax && Math.max(...estimates) - Math.min(...estimates) <= tolerance) holes.push({ x, y });
+  }
+  return holes;
 }
 
 export function evaluateGraph(fn, x) {
@@ -167,9 +292,35 @@ export function graphMeasurement(kind, fn, other, lower, upper = lower) {
     const y = evaluateGraph(fn, x);
     return kind === 'area' ? Math.abs(y - evaluateGraph(other, x)) : y;
   };
-  const result = numericalIntegrate(integrand, lower, upper, 1e-8, kind === 'area' ? 24 : 16);
-  if (result.warning) throw new RangeError('Integral did not converge over these bounds.');
-  return result.value;
+  const switches = new Set([
+    ...(graphBoundaries.get(fn)?.switches ?? []),
+    ...(graphBoundaries.get(other)?.switches ?? []),
+  ]);
+  const cuts = [...switches].filter(x => lower < x && x < upper).sort((a, b) => a - b);
+  const bounds = [lower, ...cuts, upper];
+  let total = 0;
+  for (let i = 1; i < bounds.length; i++) {
+    const left = bounds[i - 1], right = bounds[i];
+    const offset = x => Math.min((right - left) / 4, 16 * Number.EPSILON * Math.max(Math.abs(x), right - left));
+    // Measure each branch with its own one-sided endpoint values.
+    const interior = x => x === left && switches.has(left) ? integrand(left + offset(left))
+      : x === right && switches.has(right) ? integrand(right - offset(right)) : integrand(x);
+    const result = numericalIntegrate(interior, left, right, 1e-8 / (bounds.length - 1), kind === 'area' ? 24 : 16);
+    if (result.warning) throw new RangeError('Integral did not converge over these bounds.');
+    total += result.value;
+  }
+  return total;
+}
+
+export function tangentSegment({ x, y }, slope, { xMin, xMax, yMin, yMax }) {
+  if (slope === 0) return y >= yMin && y <= yMax ? [{ x: xMin, y }, { x: xMax, y }] : null;
+  const edges = slope > 0 ? [yMin, yMax] : [yMax, yMin];
+  const [left, right] = edges.map(edge => ({ x: x + (edge - y) / slope, y: edge }));
+  if (left.x > xMax || right.x < xMin) return null;
+  const at = position => ({
+    x: position, y: Math.max(yMin, Math.min(yMax, y + slope * (position - x))),
+  });
+  return [left.x < xMin ? at(xMin) : left, right.x > xMax ? at(xMax) : right];
 }
 
 function graphRoot(residual, lower, upper) {
@@ -241,8 +392,11 @@ function graphExtremum(objective, lower, upper) {
     const center = objective(x);
     const sides = [x - step, x + step].map(objective);
     const outside = [x - 2 * step, x + 2 * step].map(objective);
+    const near = [x - step / 256, x + step / 256].map(objective);
     if (sides.every((y, i) => Number.isFinite(y) && Number.isFinite(outside[i]) &&
-        y >= center && outside[i] >= y && outside[i] > center)) return x;
+        y >= center && outside[i] >= y && outside[i] > center &&
+        Math.abs(near[i] - center) <= Math.max((outside[i] - center) / 2,
+          16 * Number.EPSILON * Math.abs(center)))) return x;
   }
   return null;
 }
@@ -301,6 +455,17 @@ export function analyzeGraph(kind, fn, other, lower, upper) {
       }
     }
     x = graphRoot(residual, lower, upper);
+    if (x !== null && residual(x) === 0) {
+      const h = (upper - lower) / 4096;
+      const overlaps = [-1, 1].some(sign => [1, 2, 4].every(scale => {
+        const neighbor = x + sign * scale * h;
+        return neighbor !== x && neighbor >= lower && neighbor <= upper && residual(neighbor) === 0;
+      }));
+      if (overlaps) {
+        throw new RangeError(kind === 'zero' ? 'No isolated zero near this point. Narrow the bounds.'
+          : 'The functions coincide near this point. Narrow the bounds to an isolated intersection.');
+      }
+    }
   } else if (kind === 'inflection') {
     x = graphInflection(main, lower, upper);
   } else {

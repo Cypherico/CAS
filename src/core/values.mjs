@@ -1,4 +1,4 @@
-import { arithmetic, exact, integerSquareRoot, numeric, real, approximate } from './numbers.mjs';
+import { arithmetic, exact, factorInteger, integer, integerSquareRoot, numeric, real, approximate } from './numbers.mjs';
 import { matrix, matrixArithmetic } from './collections.mjs';
 import { combineQuantities, formatUnits } from './units.mjs';
 
@@ -63,6 +63,20 @@ export function complexParts(value) {
       im: add(mul(left.re, right.im), mul(left.im, right.re)),
     };
     case '/': {
+      if ([left.re, left.im, right.re, right.im].some(part => part.type === 'approximate')) {
+        const a = real(left.re), b = real(left.im), c = real(right.re), d = real(right.im);
+        const numerator = Math.max(Math.abs(a), Math.abs(b));
+        const denominator = Math.max(Math.abs(c), Math.abs(d));
+        if (!denominator) throw new RangeError('Division by zero.');
+        if (!numerator) return { re: approximate(0), im: approximate(0) };
+        const x = c / denominator, y = d / denominator, norm = x * x + y * y;
+        const scale = component => {
+          const ratio = numerator / denominator;
+          return approximate(Number.isFinite(ratio) && ratio !== 0 ? component * ratio : component * numerator / denominator);
+        };
+        return { re: scale((a / numerator * x + b / numerator * y) / norm),
+          im: scale((b / numerator * x - a / numerator * y) / norm) };
+      }
       const denom = add(mul(right.re, right.re), mul(right.im, right.im));
       if (zero(denom)) throw new RangeError('Division by zero.');
       return {
@@ -71,8 +85,10 @@ export function complexParts(value) {
       };
     }
     case '^': {
-      if (!zero(right.im) || right.re.type !== 'exact' || right.re.d !== '1') return null;
-      let exp = BigInt(right.re.n);
+      if (!zero(right.im)) return null;
+      let exp;
+      try { exp = integer(right.re); } catch { return null; }
+      if (zero(left.re) && Math.abs(real(left.im)) === 1) exp %= 4n;
       if (exp > 256n || exp < -256n) throw new RangeError('Exact exponent exceeds the size limit.');
       if (exp === 0n) {
         if (zero(left.re) && zero(left.im)) throw new RangeError('Undefined operation.');
@@ -105,6 +121,63 @@ export function complexParts(value) {
     }
     default: return null;
   }
+}
+
+// Collect scalar monomial factors without changing the order of distinct
+// symbolic factors or cancelling factors that restrict the domain.
+function collectProduct(left, right) {
+  const factors = [];
+  let coefficient = exact(1n), coefficients = 0, repeated = false;
+  function collect(value) {
+    if (value.op === '*') return collect(value.left) && collect(value.right);
+    if (numeric(value) && !value.display) {
+      coefficient = arithmetic('*', coefficient, value);
+      coefficients++;
+      return true;
+    }
+    const powered = value.op === '^' && value.left.type === 'symbol' && value.right.type === 'exact' &&
+      value.right.d === '1' && BigInt(value.right.n) > 0n;
+    const base = powered ? value.left : value;
+    if (base.type !== 'symbol') return false;
+    const exponent = powered ? BigInt(value.right.n) : 1n;
+    const previous = factors.at(-1);
+    if (previous?.base.name === base.name) {
+      previous.exponent += exponent;
+      repeated = true;
+    } else factors.push({ base, exponent });
+    return true;
+  }
+  if (!collect(left) || !collect(right) || coefficients < 2 && !repeated) return null;
+  const monomial = factors.map(({ base, exponent }) => exponent === 1n ? base : operation('^', base, exact(exponent)));
+  if (!one(coefficient) || !monomial.length) monomial.unshift(coefficient);
+  return monomial.reduce((a, b) => operation('*', a, b));
+}
+
+// Remove matching radical squares from a denominator when their real-domain
+// restriction is still enforced by a factor in the numerator.
+function simplifyRadicalDenominator(numerator, denominator) {
+  const radicals = new Set();
+  function find(value) {
+    if (value.op === '*') { find(value.left); find(value.right); }
+    else if (value.type === 'function' && value.name === 'sqrt') radicals.add(JSON.stringify(value));
+  }
+  find(numerator);
+  if (!radicals.size || denominator.type !== 'operation') return denominator;
+  function reduce(value) {
+    if (value.op === '^' && value.right.type === 'exact' && value.right.n === '2' && value.right.d === '1') {
+      const base = value.left;
+      const scaled = base.op === '*' && base.left.type === 'exact' && !base.left.display;
+      const radical = scaled ? base.right : base;
+      if (radical.type === 'function' && radical.name === 'sqrt' && radicals.has(JSON.stringify(radical))) {
+        return scaled ? combine('*', arithmetic('^', base.left, value.right), radical.args[0]) : radical.args[0];
+      }
+    }
+    if (!['+', '-', '*'].includes(value.op)) return value;
+    const left = reduce(value.left), right = reduce(value.right);
+    return left === value.left && right === value.right ? value : combine(value.op, left, right);
+  }
+  const reduced = reduce(denominator);
+  return reduced === denominator ? denominator : collectExactSum(reduced);
 }
 
 export function combine(op, left, right) {
@@ -207,6 +280,10 @@ export function combine(op, left, right) {
     return truth(({ '=': () => equal, '<': () => sign < 0, '>': () => sign > 0,
       '≤': () => sign <= 0, '≥': () => sign >= 0, '≠': () => !equal })[actualOp]());
   }
+  if (actualOp === '/' && right.type === 'operation') {
+    const denominator = simplifyRadicalDenominator(left, right);
+    if (denominator !== right) return combine('/', left, denominator);
+  }
   if (actualOp === '/' && zero(right)) throw new RangeError('Division by zero.');
   if (numeric(left) && numeric(right)) return arithmetic(actualOp, left, right) ?? operation(actualOp, left, right);
 
@@ -272,12 +349,96 @@ export function combine(op, left, right) {
   if (actualOp === '*' && numeric(left) && right.type === 'operation' && right.op === '*' && numeric(right.left)) {
     return combine('*', combine('*', left, right.left), right.right);
   }
+  if (actualOp === '*') {
+    const product = collectProduct(left, right);
+    if (product) return product;
+  }
   if (actualOp === '^' && zero(right)) return exact(1n);
   if (actualOp === '^' && one(right)) return left;
+  if (actualOp === '^' && right.type === 'exact' && right.n === '2' && right.d === '1') {
+    if (left.type === 'function' && left.name === 'sqrt' && numeric(left.args[0])) return left.args[0];
+    const radical = left.op === '/' ? left.left : left.right;
+    const coefficient = left.op === '/' ? left.right : left.left;
+    if (['*', '/'].includes(left.op) && coefficient.type === 'exact' &&
+        radical.type === 'function' && radical.name === 'sqrt' && radical.args[0].type === 'exact') {
+      const square = combine('^', coefficient, right);
+      return left.op === '/' ? combine('/', radical.args[0], square) : combine('*', square, radical.args[0]);
+    }
+    if (left.op === '*' && left.right.type === 'constant' && left.right.name === 'i' &&
+        left.left.type === 'function' && left.left.name === 'sqrt' && numeric(left.left.args[0])) {
+      return combine('*', minusOne, left.left.args[0]);
+    }
+  }
   if (actualOp === '/' && left.type === 'operation' && left.op === '*' && numeric(left.left) && numeric(right)) {
     return combine('*', combine('/', left.left, right), left.right);
   }
   return operation(actualOp, left, right);
+}
+
+// Collect the exact constants in a scalar result while leaving a factored
+// expression alone when distributing would only make it longer.
+export function collectExactSum(value) {
+  if (!['+', '-', '*'].includes(value.op)) return value;
+  const sums = new Map();
+  let total = zeroVal, constants = 0, combined = false;
+
+  function closed(node) {
+    if (node.type === 'exact') return !node.display;
+    if (node.type === 'constant') return ['pi', 'e'].includes(node.name);
+    if (node.type === 'function') return ['ln', 'log', 'sqrt', 'sin', 'cos', 'tan'].includes(node.name) && node.args.every(closed);
+    return node.type === 'operation' && ['+', '-', '*', '/', '^'].includes(node.op) && closed(node.left) && closed(node.right);
+  }
+
+  function collect(term, scale) {
+    const { op, left, right } = term;
+    if (op === '+' || op === '-') {
+      collect(left, scale);
+      collect(right, op === '-' ? arithmetic('*', minusOne, scale) : scale);
+    } else if (op === '*' && left.type === 'exact') {
+      collect(right, arithmetic('*', scale, left));
+    } else if (op === '*' && right.type === 'exact') {
+      collect(left, arithmetic('*', scale, right));
+    } else if (term.type === 'exact') {
+      total = arithmetic('+', total, arithmetic('*', scale, term));
+      constants++;
+    } else {
+      const key = JSON.stringify(term);
+      const existing = sums.get(key);
+      if (existing) {
+        existing.scale = arithmetic('+', existing.scale, scale);
+        combined = true;
+      } else sums.set(key, { term, scale });
+    }
+  }
+
+  function totalReal(node) {
+    if (node.type === 'exact') return !node.display;
+    if (node.type === 'symbol') return true;
+    if (node.type === 'function' && ['sin', 'cos'].includes(node.name)) return node.args.every(totalReal);
+    if (['+', '-', '*'].includes(node.op)) return totalReal(node.left) && totalReal(node.right);
+    if (node.op === '^') return totalReal(node.left) && node.right.type === 'exact' &&
+      node.right.d === '1' && BigInt(node.right.n) > 0n;
+    return node.op === '/' && totalReal(node.left) && node.right.type === 'exact' && !zero(node.right);
+  }
+
+  if (!closed(value) && !totalReal(value)) return value;
+  try {
+    collect(value, exact(1n));
+    if (constants < 2 && !combined) return value;
+    let result;
+    for (const { term, scale } of [...sums.values(), { term: exact(1n), scale: total }]) {
+      if (zero(scale)) continue;
+      const negative = BigInt(scale.n) < 0n;
+      const magnitude = negative ? arithmetic('*', minusOne, scale) : scale;
+      const contribution = combine('*', magnitude, term);
+      result = result ? combine(negative ? '-' : '+', result, contribution)
+        : negative ? combine('*', minusOne, contribution) : contribution;
+    }
+    return result ?? zeroVal;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return value;
+  }
 }
 
 export function squareRoot(value, complex = false) {
@@ -285,9 +446,21 @@ export function squareRoot(value, complex = false) {
   if (c && !zero(c.im)) {
     if (!complex) throw new RangeError('Result is outside the real number domain.');
     const a = real(c.re), b = real(c.im);
-    const r = Math.hypot(a, b);
-    const re = Math.sqrt((r + a) / 2);
-    const im = (b < 0 ? -1 : 1) * Math.sqrt((r - a) / 2);
+    if (c.re.type === 'exact' && c.im.type === 'exact') {
+      try {
+        const modulus = squareRoot(combine('+', combine('*', c.re, c.re), combine('*', c.im, c.im)));
+        if (modulus.type === 'exact') {
+          const re = squareRoot(combine('/', combine('+', modulus, c.re), exact(2n)));
+          const im = squareRoot(combine('/', combine('-', modulus, c.re), exact(2n)));
+          if (re.type === 'exact' && im.type === 'exact') return makeComplex(re, b < 0 ? combine('*', minusOne, im) : im);
+        }
+      } catch (error) { if (!(error instanceof RangeError)) throw error; }
+    }
+    const scale = Math.max(Math.abs(a), Math.abs(b));
+    const dominant = Math.sqrt(scale) * Math.sqrt((Math.hypot(a / scale, b / scale) + Math.abs(a) / scale) / 2);
+    const minor = (Math.abs(b) / dominant) / 2;
+    const re = a >= 0 ? dominant : minor;
+    const im = Math.sign(b) * (a >= 0 ? minor : dominant);
     return makeComplex(approximate(re), approximate(im));
   }
   if (!numeric(value)) return { type: 'function', name: 'sqrt', args: [value] };
@@ -298,6 +471,14 @@ export function squareRoot(value, complex = false) {
   }
   const n = integerSquareRoot(BigInt(value.n)), d = integerSquareRoot(BigInt(value.d));
   if (n * n === BigInt(value.n) && d * d === BigInt(value.d)) return exact(n, d);
+  if (value.n.length <= 12 && value.d.length <= 12) {
+    const splitSquares = x => factorInteger(BigInt(x)).reduce(([outside, inside], [prime, power]) =>
+      [outside * prime ** (power / 2n), inside * prime ** (power % 2n)], [1n, 1n]);
+    const [on, inn] = splitSquares(value.n), [od, ind] = splitSquares(value.d);
+    if (on !== 1n || od !== 1n) {
+      return operation('*', exact(on, od), { type: 'function', name: 'sqrt', args: [exact(inn, ind)] });
+    }
+  }
   return { type: 'function', name: 'sqrt', args: [value] };
 }
 
