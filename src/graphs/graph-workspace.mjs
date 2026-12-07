@@ -1,5 +1,5 @@
 import { dataModel } from '../spreadsheet/data.mjs';
-import { analyzeGraph, evaluateGraph, graphDisplay, graphEntry, graphFunction, graphHoles, graphInput, graphMeasurement, graphNumber, graphParameters, graphRelation, graphScope, graphSnap, graphWindow, analyzeConic, sampleCurve, sampleGraph, sampleParametric, samplePolar, sampleRelation, sampleSequence, sampleSlopeField, tangentSegment, validSlider, validWindow, zoomWindow } from './graph.mjs';
+import { analyzeGraph, evaluateGraph, graphDisplay, graphEntry, graphFunction, graphHoles, graphInput, graphMeasurement, graphNumber, graphParameters, graphRelation, graphScope, graphSnap, graphWindow, analyzeConic, sampleCurve, sampleGraph, sampleParametric, samplePolar, sampleRelation, sampleSequence, sampleSlopeField, sampleDiffEqTrajectory, tangentSegment, validSlider, validWindow, zoomWindow } from './graph.mjs';
 import { approximate } from '../core/numbers.mjs';
 import { contextualTemplate, editMathText, mathClickSelection, paintMathEntry, spatialExpression, structuralDeletion, templateContext } from '../ui/templates.mjs';
 import { calculatorSpelling, correctCommandSpelling, spellingReviewMessage } from '../ui/editor.mjs';
@@ -373,6 +373,19 @@ export function createGraphWorkspace(host, onChange) {
             'M' + x(x1).toFixed(1) + ' ' + y(y1).toFixed(1) + 'L' + x(x2).toFixed(1) + ' ' + y(y2).toFixed(1)).join('');
           if (d) plot.append(svg('path', { d, stroke: colors[index], 'data-curve-index': index,
             class: 'plot-curve plot-slopefield' + (hidden ? ' plot-curve-hidden' : '') }));
+          if (entryItem.initial) {
+            const traj = sampleDiffEqTrajectory(entryItem.expr, entryItem.scope, settings, data.window, {
+              ...entryItem.initial, step: entryItem.step, method: entryItem.method,
+            });
+            if (traj.points.length > 1) {
+              const td = traj.points.map((pt, i) => (i ? 'L' : 'M') + x(pt.x).toFixed(1) + ' ' + y(pt.y).toFixed(1)).join('');
+              plot.append(svg('path', { d: td, stroke: colors[index], 'stroke-width': 2.2, fill: 'none',
+                'data-curve-index': index, class: 'plot-curve' + (hidden ? ' plot-curve-hidden' : '') }));
+            }
+            plot.append(svg('circle', { cx: x(traj.x0).toFixed(1), cy: y(traj.y0).toFixed(1), r: 4,
+              fill: colors[index], stroke: '#fff', 'stroke-width': 1.5,
+              'data-curve-index': index, class: hidden ? 'plot-curve-hidden' : '' }));
+          }
         } catch (error) {
           errors.push('f' + (index + 1) + ' · ' + error.message);
         }
@@ -2277,7 +2290,7 @@ export function createGraphWorkspace(host, onChange) {
         parametric: 'param(cos(t), sin(t))',
         polar: 'r = 2*cos(2*θ)',
         sequence: 'u(n) = n^2',
-        diffeq: "y' = x - y",
+        diffeq: "y' = x - y, y(0) = 1",
       };
       const input = selected();
       if (input && mode in templates) {

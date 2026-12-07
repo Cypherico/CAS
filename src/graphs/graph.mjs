@@ -539,7 +539,20 @@ export function graphEntry(source) {
   const paramFn = /^param\s*\(\s*([^,]+),\s*(.+)\)$/i.exec(trimmed);
   if (paramFn) return { kind: 'parametric', x: paramFn[1].trim(), y: paramFn[2].trim() };
   const odeMatch = /^(?:y\d*'|dy\s*\/\s*dx)\s*=\s*(.+)$/i.exec(trimmed);
-  if (odeMatch) return { kind: 'slopefield', expr: odeMatch[1].trim() };
+  if (odeMatch) {
+    let raw = odeMatch[1].trim();
+    let initial = null, step = 0.05, method = 'rk4';
+    const icMatch = /[,;|]\s*y\d*\(\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*\)\s*=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))(.*)$/i.exec(raw);
+    if (icMatch) {
+      raw = raw.slice(0, icMatch.index).trim();
+      initial = { x0: Number(icMatch[1]), y0: Number(icMatch[2]) };
+      const extra = icMatch[3] ?? '';
+      const hMatch = /h\s*=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))/i.exec(extra);
+      if (hMatch && Number(hMatch[1]) > 0) step = Math.max(0.005, Math.min(1, Number(hMatch[1])));
+      if (/\beuler\b/i.test(extra)) method = 'euler';
+    }
+    return { kind: 'slopefield', expr: raw, ...(initial ? { initial, step, method } : {}) };
+  }
   if (/=/.test(trimmed) && !/[<>≤≥≠]/.test(trimmed)) {
     const eqIdx = trimmed.indexOf('=');
     const lhs = trimmed.slice(0, eqIdx).trim();
@@ -620,6 +633,52 @@ export function sampleSlopeField(odeSource, variables, settings, window, cols = 
     }
   }
   return segments;
+}
+
+
+export function sampleDiffEqTrajectory(odeSource, variables, settings, window, options = {}) {
+  const { x0 = 0, y0 = 1, step = 0.05, method = 'rk4' } = options;
+  const expr = graphExpression(odeSource, variables);
+  const args = { source: odeSource, forceApproximate: true, settings, variables: { ...variables } };
+  const f = (xv, yv) => {
+    args.variables.x = approximate(xv);
+    args.variables.y = approximate(yv);
+    const res = calculate(args, [expr], true).result;
+    if (!numeric(res)) return NaN;
+    return real(res);
+  };
+  const integrate = dir => {
+    const pts = [];
+    let x = x0, y = y0;
+    const h = dir * Math.abs(step);
+    const limit = 800;
+    const yBound = (window.yMax - window.yMin) * 4 + Math.max(Math.abs(window.yMin), Math.abs(window.yMax));
+    for (let i = 0; i < limit; i++) {
+      if ((dir > 0 && x >= window.xMax) || (dir < 0 && x <= window.xMin)) break;
+      const nextX = dir > 0 ? Math.min(window.xMax, x + h) : Math.max(window.xMin, x + h);
+      const dt = nextX - x;
+      let nextY;
+      if (method === 'euler') {
+        const k1 = f(x, y);
+        if (!Number.isFinite(k1)) break;
+        nextY = y + dt * k1;
+      } else {
+        const k1 = f(x, y);
+        const k2 = f(x + dt / 2, y + (dt / 2) * k1);
+        const k3 = f(x + dt / 2, y + (dt / 2) * k2);
+        const k4 = f(x + dt, y + dt * k3);
+        if (![k1, k2, k3, k4].every(Number.isFinite)) break;
+        nextY = y + (dt / 6) * (k1 + 2 * k2 + 2 * k3 + k4);
+      }
+      if (!Number.isFinite(nextY) || Math.abs(nextY) > yBound) break;
+      x = nextX; y = nextY;
+      pts.push({ x, y });
+    }
+    return pts;
+  };
+  const backward = integrate(-1).reverse();
+  const forward = integrate(1);
+  return { x0, y0, points: [...backward, { x: x0, y: y0 }, ...forward] };
 }
 
 export function sampleRelation(lhs, rhs, variables, settings, window, cols = 64, rows = 44) {
