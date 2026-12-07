@@ -1,4 +1,4 @@
-import { emptyPage, emptyProblem, newDocument } from './documents.mjs';
+import { emptyNotes, emptyPage, emptyProblem, newDocument } from './documents.mjs';
 import { emptySheet, emptyData } from '../spreadsheet/data.mjs';
 import { emptyGraph } from '../graphs/graph.mjs';
 
@@ -50,6 +50,7 @@ export function reduce(state, action) {
     case 'pick': return { ...state, picked: action.index };
     case 'latch': return { ...state, latch: state.latch === action.key ? '' : action.key };
     case 'python': return page.python ? replacePage(state, { ...page, python: { source: action.source } }) : state;
+    case 'notes': return page.notes ? replacePage(state, { ...page, notes: action.notes }, action.variables ?? problemOf(state).variables) : state;
     case 'sheet': return page.sheet ? replacePage(state, { ...page, sheet: action.sheet }) : state;
     case 'data': return page.data ? replacePage(state, { ...page, data: action.data }) : state;
     case 'graph': return page.graph ? replacePage(state, { ...page, graph: action.graph }) : state;
@@ -101,7 +102,8 @@ export function reduce(state, action) {
       const current = state.document.problems[state.problem];
       if (current.pages.length >= 32) return { ...state, error: 'Page limit reached.' };
       const content = action.graph ? { graph: emptyGraph() } : action.sheet ? { sheet: emptySheet() } :
-        action.data ? { data: { ...emptyData(), ...action.data } } : action.python ? { python: { source: '' } } : {};
+        action.data ? { data: { ...emptyData(), ...action.data } } : action.python ? { python: { source: '' } } :
+        action.notes ? { notes: emptyNotes() } : {};
       const problems = state.document.problems.map((item, index) => index === state.problem ?
         { ...item, pages: [...item.pages, { ...emptyPage(), ...content }] } : item);
       return applyInput({ ...state, document: { ...state.document, problems }, inScratch: false,

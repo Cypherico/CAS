@@ -202,7 +202,7 @@ export const insertMenu = [
   unavailable('Geometry', '3'),
   action('Lists & Spreadsheet', 'addSheet', '4'),
   action('Data & Statistics', 'addData', '5'),
-  unavailable('Notes', '6'),
+  action('Notes', 'addNotes', '6'),
   unavailable('Vernier DataQuest', '7'),
   unavailable('Widget', '8'),
   unavailable('Program Editor', '9'),
@@ -288,4 +288,21 @@ export const sheetMenu = [
   ], '4'),
   group('Table', ['Switch to Function Table', 'Select Function', 'Edit Function Table Settings',
     'Delete Column', 'Edit Function Expression'].map(label => unavailable(label)), '5'),
+];
+
+export const notesMenu = [
+  group('Insert', [
+    action('Math Box', 'notes:math-box', '1'),
+    action('Text Block', 'notes:text-box', '2'),
+  ], '1'),
+  group('Actions', [
+    action('Evaluate Selection', 'notes:eval-active', '1'),
+    action('Evaluate All', 'notes:eval-all', '2'),
+    action('Clear Outputs', 'notes:clear-outputs', '3'),
+    action('Delete Block', 'notes:delete-block', '4'),
+  ], '2'),
+  group('Format', [
+    action('Normal Text', 'notes:style-body', '1'),
+    action('Heading', 'notes:style-heading', '2'),
+  ], '3'),
 ];

@@ -7,6 +7,7 @@ export const initialSettings = {
   expFormat: 'normal', vectorFormat: 'rectangular', base: 'decimal', unitSystem: 'si',
 };
 export const storageKey = 'study-cas-document-v1';
+export const emptyNotes = () => ({ blocks: [{ kind: 'text', text: '', style: 'body' }] });
 export const emptyPage = () => ({ history: [], ans: null });
 export const emptyProblem = () => ({ variables: {}, locks: [], pages: [emptyPage()] });
 export function newDocument() {
@@ -108,6 +109,26 @@ function validateValue(value, depth = 0) {
   }
 }
 
+
+function validNotes(notes) {
+  if (!record(notes) || !Array.isArray(notes.blocks) || notes.blocks.length < 1 || notes.blocks.length > 200) return false;
+  for (const block of notes.blocks) {
+    if (!record(block)) return false;
+    if (block.kind === 'text') {
+      if (typeof block.text !== 'string' || block.text.length > 16000) return false;
+      if (block.style !== undefined && !['body', 'heading'].includes(block.style)) return false;
+    } else if (block.kind === 'math') {
+      if (typeof block.source !== 'string' || block.source.length > 2048) return false;
+      if (block.output !== undefined && (typeof block.output !== 'string' || block.output.length > 4096)) return false;
+      if (block.error !== undefined && (typeof block.error !== 'string' || block.error.length > 1024)) return false;
+      if (block.result !== undefined) validateValue(block.result);
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
 function validateDocument(doc) {
   if (!record(doc) || doc.format !== 'study-cas' || doc.version !== 1 || !record(doc.settings)) fail();
   const { mode, angle, complex, digits, graphDecimals, expFormat, vectorFormat, base, unitSystem } = doc.settings;
@@ -129,10 +150,11 @@ function validateDocument(doc) {
     }
     for (const page of problem.pages) {
       if (!record(page) || !Array.isArray(page.history) || page.history.length > 200) fail();
-      if ([page.graph, page.sheet, page.data, page.python].filter(value => value !== undefined).length > 1 ||
+      if ([page.graph, page.sheet, page.data, page.python, page.notes].filter(value => value !== undefined).length > 1 ||
           (page.sheet !== undefined && !validSheet(page.sheet)) ||
           (page.python !== undefined && (!record(page.python) || typeof page.python.source !== 'string' ||
             page.python.source.length > 16000)) ||
+          (page.notes !== undefined && !validNotes(page.notes)) ||
           (page.data !== undefined && !validData(page.data))) fail();
       if (page.graph?.scatter !== undefined && (!record(page.graph.scatter) ||
           !['x', 'y'].every(key => typeof page.graph.scatter[key] === 'string' && page.graph.scatter[key].length <= 2048))) fail();

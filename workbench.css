@@ -421,3 +421,32 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 .saved-file-actions { display: flex; gap: 5px; flex: none; }
 .saved-file-actions .saved-file-delete:hover { background: #fbe9ea; border-color: #d9a1a6; color: #8b2028; }
 .files-footer { display: flex; justify-content: flex-end; gap: 7px; padding-top: 8px; border-top: 1px solid #e3e9ed; }
+
+#notes-page { grid-row: 1 / -1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #fff; }
+#notes-page[hidden] { display: none; }
+.notes-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--border); background: #f7f9fa; }
+.notes-tools button { border: 1px solid var(--border); border-radius: 4px; background: #fff; padding: 4px 9px; font-size: 12px; }
+.notes-tools button:hover:not(:disabled) { background: #e3eff2; }
+.notes-tools button[aria-pressed="true"] { border-color: #4289a2; background: #dbeaf0; color: #164a65; font-weight: 650; }
+.notes-document { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
+.notes-block { position: relative; border-radius: 5px; }
+.notes-text-block { padding-right: 26px; }
+.notes-text-block textarea { width: 100%; border: 1px solid transparent; border-radius: 4px; padding: 6px 8px; resize: none; background: transparent; color: var(--ink); font: 15px/1.55 system-ui, sans-serif; }
+.notes-text-block[data-style="heading"] textarea { font-size: 20px; font-weight: 700; line-height: 1.3; color: #163b4d; }
+.notes-text-block textarea:hover { border-color: #dde5e9; }
+.notes-text-block textarea:focus { outline: 0; border-color: #7eb0c2; background: #fcfdfe; }
+.notes-math-block { border: 1px solid #c9dae1; background: #f5f9fb; padding: 7px 32px 7px 10px; display: grid; gap: 6px; }
+.notes-math-block:focus-within { border-color: #4b8ca3; background: #f9fcfd; }
+.notes-math-row { display: flex; align-items: center; gap: 6px; }
+.notes-math-prompt { color: #42758a; font-size: 20px; line-height: 1; }
+.notes-math-input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 3px 4px; font: 17px/1.35 var(--math-font); color: var(--ink); }
+.notes-math-input:focus { outline: 0; }
+.notes-math-eval { border: 1px solid var(--border); border-radius: 4px; background: #fff; padding: 2px 8px; font-size: 13px; font-weight: 650; }
+.notes-math-eval:hover { background: #e3eff2; }
+.notes-math-result { display: flex; justify-content: flex-end; padding: 2px 4px 0; font: 18px/1.3 var(--math-font); color: #234b5c; overflow-x: auto; }
+.notes-math-error { padding: 2px 4px 0; font-size: 12px; color: #9c2b2e; }
+.notes-block-remove { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border: 0; border-radius: 3px; background: transparent; color: var(--muted); font-size: 15px; line-height: 1; opacity: 0; }
+.notes-block:hover .notes-block-remove, .notes-block:focus-within .notes-block-remove { opacity: 1; }
+.notes-block-remove:hover { background: #e6eef2; color: #1f333d; }
+#notes-page > output { padding: 4px 12px; font-size: 12px; color: var(--muted); border-top: 1px solid #e7edf0; }
+#notes-page > output:empty { display: none; }
