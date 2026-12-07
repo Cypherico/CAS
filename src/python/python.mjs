@@ -82,7 +82,7 @@ function expression(parts) {
   return ast;
 }
 
-const builtinModuleNames = new Set(['math', 'random', 'cmath', 'ti_plotlib', 'ti_draw', 'ti_system']);
+const builtinModuleNames = new Set(['math', 'random', 'cmath', 'ti_plotlib', 'ti_draw', 'ti_system', 'turtle']);
 export function compilePython(source, compileOptions = {}) {
   const allowedModules = new Set([...builtinModuleNames, ...(compileOptions.modules ?? [])]);
   if (typeof source !== 'string' || source.length > 16000) throw new SyntaxError('Program exceeds 16,000 characters');
@@ -320,6 +320,44 @@ export function createPythonSession(options = {}) {
     },
   }));
 
+
+  let tx = 180, ty = 120, tAngle = 0, tPen = true, tColor = [25, 94, 117], tWidth = 1.5;
+  const resetTurtle = () => { tx = 180; ty = 120; tAngle = 0; tPen = true; tColor = [25, 94, 117]; tWidth = 1.5; };
+  const colorMap = { red: [180, 45, 45], blue: [36, 90, 167], green: [34, 112, 101], black: [20, 28, 34], orange: [195, 110, 25], purple: [117, 80, 146] };
+  const moveTurtleTo = (nx, ny) => {
+    if (tPen) {
+      drawCommands.push({ cmd: 'set_color', args: tColor });
+      drawCommands.push({ cmd: 'set_pen', args: [tWidth >= 3 ? 'thick' : tWidth >= 2 ? 'medium' : 'thin', 'solid'] });
+      drawCommands.push({ cmd: 'draw_line', args: [tx, ty, nx, ny] });
+    }
+    tx = nx; ty = ny;
+  };
+  const turtleMod = new Map(Object.entries({
+    clear: () => { drawCommands = [{ cmd: 'clear' }]; resetTurtle(); return null; },
+    home: () => { moveTurtleTo(180, 120); tAngle = 0; return null; },
+    penup: () => { tPen = false; return null; }, pu: () => { tPen = false; return null; },
+    pendown: () => { tPen = true; return null; }, pd: () => { tPen = true; return null; },
+    forward: d => { const rad = (tAngle * Math.PI) / 180; moveTurtleTo(tx + number(d) * Math.cos(rad), ty - number(d) * Math.sin(rad)); return null; },
+    fd: d => { const rad = (tAngle * Math.PI) / 180; moveTurtleTo(tx + number(d) * Math.cos(rad), ty - number(d) * Math.sin(rad)); return null; },
+    backward: d => { const rad = (tAngle * Math.PI) / 180; moveTurtleTo(tx - number(d) * Math.cos(rad), ty + number(d) * Math.sin(rad)); return null; },
+    bk: d => { const rad = (tAngle * Math.PI) / 180; moveTurtleTo(tx - number(d) * Math.cos(rad), ty + number(d) * Math.sin(rad)); return null; },
+    left: a => { tAngle = (tAngle + number(a)) % 360; return null; },
+    lt: a => { tAngle = (tAngle + number(a)) % 360; return null; },
+    right: a => { tAngle = (tAngle - number(a)) % 360; return null; },
+    rt: a => { tAngle = (tAngle - number(a)) % 360; return null; },
+    setheading: a => { tAngle = number(a) % 360; return null; },
+    goto: (x, y) => { moveTurtleTo(180 + number(x), 120 - number(y)); return null; },
+    setpos: (x, y) => { moveTurtleTo(180 + number(x), 120 - number(y)); return null; },
+    pencolor: c => { tColor = typeof c === 'string' ? (colorMap[c.toLowerCase()] ?? [25, 94, 117]) : [25, 94, 117]; return null; },
+    color: c => { tColor = typeof c === 'string' ? (colorMap[c.toLowerCase()] ?? [25, 94, 117]) : [25, 94, 117]; return null; },
+    pensize: w => { tWidth = Math.max(1, number(w)); return null; },
+    circle: r => {
+      drawCommands.push({ cmd: 'set_color', args: tColor });
+      drawCommands.push({ cmd: 'draw_circle', args: [tx, ty, Math.abs(number(r))] });
+      return null;
+    },
+  }));
+
   const builtinModules = new Map([
     ['math', math],
     ['random', randomMod],
@@ -327,6 +365,7 @@ export function createPythonSession(options = {}) {
     ['ti_plotlib', tiPlotlib],
     ['ti_draw', tiDraw],
     ['ti_system', tiSystem],
+    ['turtle', turtleMod],
   ]);
 
   const builtins = new Map(Object.entries({
@@ -387,7 +426,7 @@ export function createPythonSession(options = {}) {
       return values.reduce((sum, value) => sum + number(value), 0);
     },
   }));
-  let remaining, depth;
+  let remaining, depth, traceLog = null;
   function step() {
     if (--remaining < 0) throw new RangeError('Program exceeded the execution limit');
   }
@@ -544,6 +583,13 @@ export function createPythonSession(options = {}) {
           }
         } else if (kind === 'return') return { kind, value: value(a, scope) };
         else if (['break', 'continue'].includes(kind)) return { kind };
+        if (traceLog && traceLog.length < 400) {
+          const vars = {};
+          for (const [k, v] of scope.entries()) {
+            if (typeof v !== 'function' && !(v instanceof Map)) vars[k] = repr(v);
+          }
+          traceLog.push({ line, vars });
+        }
       } catch (error) {
         error.line ??= line;
         throw error;
@@ -551,11 +597,13 @@ export function createPythonSession(options = {}) {
     }
   }
   return {
-    run(program, shell = false) {
-      output = ''; plotCommands = []; drawCommands = []; remaining = 20000; depth = 0;
+    run(program, shell = false, runOpts = {}) {
+      output = ''; plotCommands = []; drawCommands = []; resetTurtle(); remaining = 20000; depth = 0;
+      traceLog = runOpts.trace ? [] : null;
       const extras = () => ({
         ...(plotCommands.length ? { plotCommands } : {}),
         ...(drawCommands.length ? { drawCommands } : {}),
+        ...(traceLog ? { trace: traceLog } : {}),
       });
       try { execute(program, globals, shell); return { output, ...extras() }; }
       catch (error) { return { output: output.slice(0, 32000), ...extras(), error }; }

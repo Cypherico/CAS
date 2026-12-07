@@ -20,6 +20,34 @@ export function createPythonWorkspace(root, update, bridge = null) {
   }
   let active, runtime, showShell = false;
 
+  let pyTrace = [], pyTraceIdx = 0;
+  const pyDbgBar = document.createElement('div');
+  pyDbgBar.className = 'debug-bar';
+  pyDbgBar.hidden = true;
+  const pyPrev = document.createElement('button'); pyPrev.type = 'button'; pyPrev.textContent = '◀ Step';
+  const pyNext = document.createElement('button'); pyNext.type = 'button'; pyNext.textContent = 'Step ▶';
+  const pyDbgClose = document.createElement('button'); pyDbgClose.type = 'button'; pyDbgClose.textContent = '×';
+  const pyDbgInfo = document.createElement('span'); pyDbgInfo.className = 'debug-info';
+  pyDbgBar.append(pyPrev, pyNext, pyDbgInfo, pyDbgClose);
+  shellPane.insertBefore(pyDbgBar, consoleOutput);
+  const toolsBar = root.querySelector('.python-tools');
+  if (toolsBar && !toolsBar.querySelector('[data-python="debug"]')) {
+    const db = document.createElement('button');
+    db.type = 'button'; db.dataset.python = 'debug'; db.textContent = 'Debug';
+    toolsBar.append(db);
+  }
+  function renderPyTrace() {
+    if (!pyTrace.length) { pyDbgBar.hidden = true; return; }
+    pyDbgBar.hidden = false;
+    const s = pyTrace[pyTraceIdx];
+    const vars = Object.entries(s.vars).map(([k, v]) => `${k}=${v}`).join(', ');
+    pyDbgInfo.textContent = `Step ${pyTraceIdx + 1}/${pyTrace.length} (L${s.line})` + (vars ? ` [${vars}]` : '');
+  }
+  pyPrev.onclick = () => { if (pyTraceIdx > 0) { pyTraceIdx--; renderPyTrace(); } };
+  pyNext.onclick = () => { if (pyTraceIdx < pyTrace.length - 1) { pyTraceIdx++; renderPyTrace(); } };
+  pyDbgClose.onclick = () => { pyDbgBar.hidden = true; pyTrace = []; };
+
+
   function makeSession() {
     const opts = bridge ? bridge() : {};
     return createPythonSession(opts);
@@ -124,7 +152,7 @@ export function createPythonWorkspace(root, update, bridge = null) {
     if (name === 'editor' || name === 'shell') { view(name === 'shell'); focus(); return; }
     if (name === 'clear') { consoleOutput.textContent = ''; canvas.hidden = true; return; }
     if (name === 'reset') { runtime = makeSession(); consoleOutput.textContent = ''; canvas.hidden = true; return; }
-    if (!['run', 'check'].includes(name)) return;
+    if (!['run', 'check', 'debug'].includes(name)) return;
     let program;
     status.textContent = '';
     try { program = compilePython(editor.value, { modules: Object.keys(bridge?.()?.modules ?? {}) }); }
@@ -141,7 +169,9 @@ export function createPythonWorkspace(root, update, bridge = null) {
     runtime = makeSession();
     canvas.hidden = true;
     view(true);
-    writeResult(runtime.run(program));
+    const res = runtime.run(program, false, { trace: name === 'debug' });
+    writeResult(res);
+    if (name === 'debug' && res.trace?.length) { pyTrace = res.trace; pyTraceIdx = 0; renderPyTrace(); } else { pyTrace = []; pyDbgBar.hidden = true; }
     focus();
   }
 

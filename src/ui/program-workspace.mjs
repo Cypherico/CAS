@@ -58,6 +58,48 @@ export function createProgramWorkspace(root, { update, storeVariable, getVariabl
     }
   }
 
+
+  let debugSteps = [], debugIdx = 0;
+  const debugBar = document.createElement('div');
+  debugBar.className = 'debug-bar';
+  debugBar.hidden = true;
+  const prevStep = document.createElement('button'); prevStep.type = 'button'; prevStep.textContent = '◀ Step';
+  const nextStep = document.createElement('button'); nextStep.type = 'button'; nextStep.textContent = 'Step ▶';
+  const closeDbg = document.createElement('button'); closeDbg.type = 'button'; closeDbg.textContent = '×';
+  const dbgInfo = document.createElement('span'); dbgInfo.className = 'debug-info';
+  debugBar.append(prevStep, nextStep, dbgInfo, closeDbg);
+  root.querySelector('.program-tools')?.append((() => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.progAction = 'debug'; b.textContent = 'Debug';
+    return b;
+  })());
+  outputPre.parentNode.insertBefore(debugBar, outputPre);
+
+  function renderDebugStep() {
+    if (!debugSteps.length) { debugBar.hidden = true; return; }
+    debugBar.hidden = false;
+    const s = debugSteps[debugIdx];
+    const varsText = Object.entries(s.vars).map(([k, v]) => `${k}=${v}`).join(', ');
+    dbgInfo.textContent = `L${s.line}: ${s.text}` + (varsText ? `  [${varsText}]` : '');
+  }
+  prevStep.onclick = () => { if (debugIdx > 0) { debugIdx--; renderDebugStep(); } };
+  nextStep.onclick = () => { if (debugIdx < debugSteps.length - 1) { debugIdx++; renderDebugStep(); } };
+  closeDbg.onclick = () => { debugBar.hidden = true; debugSteps = []; };
+
+  function debugProgram() {
+    try {
+      const { value } = compileProgram(current);
+      const { steps, output, error } = traceProgram(value, [], getVariables(), getSettings());
+      debugSteps = steps;
+      debugIdx = 0;
+      renderDebugStep();
+      if (output.length) outputPre.textContent = output.join('\n');
+      status.textContent = error ? 'Debug error: ' + error : `Debug: ${steps.length} step(s).`;
+    } catch (err) {
+      status.textContent = err.message;
+    }
+  }
+
   function runProgram() {
     const compiled = checkAndStore();
     if (!compiled) return;
@@ -100,6 +142,7 @@ export function createProgramWorkspace(root, { update, storeVariable, getVariabl
 
   root.querySelector('[data-prog-action="store"]')?.addEventListener('click', checkAndStore);
   root.querySelector('[data-prog-action="run"]')?.addEventListener('click', runProgram);
+  root.querySelector('[data-prog-action="debug"]')?.addEventListener('click', debugProgram);
   for (const btn of root.querySelectorAll('[data-prog-template]')) {
     btn.addEventListener('click', () => insertTemplate(btn.dataset.progTemplate));
   }

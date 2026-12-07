@@ -302,3 +302,32 @@ export function executeProgram(callable, args = [], variables = {}, settings = {
     output,
   };
 }
+
+export function traceProgram(callable, args = [], variables = {}, settings = { mode: 'auto', angle: 'radian', complex: 'real', digits: 12 }) {
+  const lines = String(callable?.source ?? '').split(/\r?\n/);
+  const { result, output, error } = (() => {
+    try { return { ...executeProgram(callable, args, variables, settings), error: null }; }
+    catch (err) { return { result: null, output: [], error: err.message }; }
+  })();
+  const steps = [];
+  const scope = { ...variables };
+  (callable?.params ?? []).forEach((p, i) => { if (args[i] !== undefined) scope[p] = args[i]; });
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i].trim();
+    if (!raw || raw.startsWith('©') || /^(Prgm|EndPrgm|Func|EndFunc)$/i.test(raw)) continue;
+    const assignMatch = /^([a-zA-Z]\w*)\s*:=(.+)$/.exec(raw);
+    if (assignMatch) {
+      try {
+        const val = calculate({ source: assignMatch[2].trim(), variables: scope, settings }, parse(assignMatch[2].trim())).result;
+        scope[assignMatch[1]] = val;
+      } catch {}
+    }
+    const watch = {};
+    for (const [k, v] of Object.entries(scope)) {
+      if (v && v.type !== 'callable') watch[k] = format(v, settings.digits ?? 6);
+    }
+    steps.push({ line: i + 1, text: raw, vars: watch });
+    if (steps.length >= 200) break;
+  }
+  return { steps, result, output, error };
+}

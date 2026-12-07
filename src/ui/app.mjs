@@ -168,6 +168,7 @@ const pythonMenu = () => python.shell ? [{
     { label: 'import ti_plotlib as plt', action: 'python-emit:import ti_plotlib as plt\n' },
     { label: 'import ti_draw', action: 'python-emit:import ti_draw\n' },
     { label: 'import ti_system', action: 'python-emit:import ti_system\n' },
+    { label: 'import turtle', action: 'python-emit:import turtle\n' },
   ],
 }];
 
