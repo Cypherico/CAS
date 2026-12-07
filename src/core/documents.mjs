@@ -8,6 +8,7 @@ export const initialSettings = {
 };
 export const storageKey = 'study-cas-document-v1';
 export const emptyNotes = () => ({ blocks: [{ kind: 'text', text: '', style: 'body' }] });
+export const emptyGeometry = () => ({ objects: [], axes: true, grid: true, measurements: [] });
 export const emptyPage = () => ({ history: [], ans: null });
 export const emptyProblem = () => ({ variables: {}, locks: [], pages: [emptyPage()] });
 export function newDocument() {
@@ -129,6 +130,32 @@ function validNotes(notes) {
   return true;
 }
 
+
+function validGeometry(geometry) {
+  if (!record(geometry) || !Array.isArray(geometry.objects) || geometry.objects.length > 256) return false;
+  if (geometry.axes !== undefined && typeof geometry.axes !== 'boolean') return false;
+  if (geometry.grid !== undefined && typeof geometry.grid !== 'boolean') return false;
+  for (const obj of geometry.objects) {
+    if (!record(obj) || typeof obj.id !== 'string' || typeof obj.kind !== 'string') return false;
+    if (obj.kind === 'point') {
+      if (!Number.isFinite(obj.x) || !Number.isFinite(obj.y)) return false;
+    } else if (['segment', 'line', 'ray', 'vector'].includes(obj.kind)) {
+      if (typeof obj.a !== 'string' || typeof obj.b !== 'string') return false;
+    } else if (obj.kind === 'circle') {
+      if (typeof obj.center !== 'string' || typeof obj.edge !== 'string') return false;
+    } else if (obj.kind === 'polygon') {
+      if (!Array.isArray(obj.points) || obj.points.length < 3 || !obj.points.every(p => typeof p === 'string')) return false;
+    } else return false;
+  }
+  if (geometry.measurements !== undefined) {
+    if (!Array.isArray(geometry.measurements) || geometry.measurements.length > 64) return false;
+    for (const m of geometry.measurements) {
+      if (!record(m) || !['length', 'angle'].includes(m.kind)) return false;
+    }
+  }
+  return true;
+}
+
 function validateDocument(doc) {
   if (!record(doc) || doc.format !== 'study-cas' || doc.version !== 1 || !record(doc.settings)) fail();
   const { mode, angle, complex, digits, graphDecimals, expFormat, vectorFormat, base, unitSystem } = doc.settings;
@@ -150,11 +177,12 @@ function validateDocument(doc) {
     }
     for (const page of problem.pages) {
       if (!record(page) || !Array.isArray(page.history) || page.history.length > 200) fail();
-      if ([page.graph, page.sheet, page.data, page.python, page.notes].filter(value => value !== undefined).length > 1 ||
+      if ([page.graph, page.sheet, page.data, page.python, page.notes, page.geometry].filter(value => value !== undefined).length > 1 ||
           (page.sheet !== undefined && !validSheet(page.sheet)) ||
           (page.python !== undefined && (!record(page.python) || typeof page.python.source !== 'string' ||
             page.python.source.length > 16000)) ||
           (page.notes !== undefined && !validNotes(page.notes)) ||
+          (page.geometry !== undefined && !validGeometry(page.geometry)) ||
           (page.data !== undefined && !validData(page.data))) fail();
       if (page.graph?.scatter !== undefined && (!record(page.graph.scatter) ||
           !['x', 'y'].every(key => typeof page.graph.scatter[key] === 'string' && page.graph.scatter[key].length <= 2048))) fail();

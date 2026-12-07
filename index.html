@@ -72,6 +72,25 @@
             <div class="notes-document" aria-label="Notes document"></div>
             <output role="status"></output>
           </section>
+          <section id="geometry-page" aria-label="Geometry" hidden>
+            <div class="geometry-tools">
+              <button type="button" data-geom-tool="select">Move</button>
+              <button type="button" data-geom-tool="point" aria-pressed="true">Point</button>
+              <button type="button" data-geom-tool="segment">Segment</button>
+              <button type="button" data-geom-tool="line">Line</button>
+              <button type="button" data-geom-tool="ray">Ray</button>
+              <button type="button" data-geom-tool="vector">Vector</button>
+              <button type="button" data-geom-tool="circle">Circle</button>
+              <button type="button" data-geom-tool="triangle">Triangle</button>
+              <button type="button" data-geom-tool="measure-length">Length</button>
+              <button type="button" data-geom-tool="measure-angle">Angle</button>
+              <button type="button" data-geom-tool="delete">Delete</button>
+              <button type="button" data-geom="toggle-axes" aria-pressed="true">Axes</button>
+              <button type="button" data-geom="clear">Clear</button>
+            </div>
+            <svg class="geometry-canvas" aria-label="Geometry canvas" role="img" tabindex="0"></svg>
+            <output role="status"></output>
+          </section>
           <section id="sheet-page" aria-label="Lists &amp; Spreadsheet" hidden></section>
           <section id="data-page" aria-label="Data &amp; Statistics" hidden></section>
           <section id="graph-page" aria-label="Graphs" hidden>

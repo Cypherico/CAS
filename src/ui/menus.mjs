@@ -199,7 +199,7 @@ export const graphMenu = graph => [
 export const insertMenu = [
   action('Calculator', 'addPage', '1'),
   action('Graphs', 'addGraph', '2'),
-  unavailable('Geometry', '3'),
+  action('Geometry', 'addGeometry', '3'),
   action('Lists & Spreadsheet', 'addSheet', '4'),
   action('Data & Statistics', 'addData', '5'),
   action('Notes', 'addNotes', '6'),
@@ -305,4 +305,30 @@ export const notesMenu = [
     action('Normal Text', 'notes:style-body', '1'),
     action('Heading', 'notes:style-heading', '2'),
   ], '3'),
+];
+
+export const geometryMenu = [
+  group('Tools', [
+    action('Select / Move', 'geometry:select', '1'),
+    action('Delete', 'geometry:delete', '2'),
+    action('Clear All', 'geometry:clear', '3'),
+  ], '1'),
+  group('Points & Lines', [
+    action('Point', 'geometry:point', '1'),
+    action('Line', 'geometry:line', '2'),
+    action('Segment', 'geometry:segment', '3'),
+    action('Ray', 'geometry:ray', '4'),
+    action('Vector', 'geometry:vector', '5'),
+  ], '2'),
+  group('Shapes', [
+    action('Circle', 'geometry:circle', '1'),
+    action('Triangle', 'geometry:triangle', '2'),
+  ], '3'),
+  group('Measurement', [
+    action('Length', 'geometry:measure-length', '1'),
+    action('Angle', 'geometry:measure-angle', '2'),
+  ], '4'),
+  group('View', [
+    action('Toggle Axes & Grid', 'geometry:toggle-axes', '1'),
+  ], '5'),
 ];

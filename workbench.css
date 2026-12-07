@@ -450,3 +450,22 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 .notes-block-remove:hover { background: #e6eef2; color: #1f333d; }
 #notes-page > output { padding: 4px 12px; font-size: 12px; color: var(--muted); border-top: 1px solid #e7edf0; }
 #notes-page > output:empty { display: none; }
+
+#geometry-page { grid-row: 1 / -1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #fff; }
+#geometry-page[hidden] { display: none; }
+.geometry-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 6px 9px; border-bottom: 1px solid var(--border); background: #f7f9fa; }
+.geometry-tools button { border: 1px solid var(--border); border-radius: 4px; background: #fff; padding: 4px 8px; font-size: 12px; }
+.geometry-tools button:hover { background: #e3eff2; }
+.geometry-tools button[aria-pressed="true"] { border-color: #4289a2; background: #dbeaf0; color: #164a65; font-weight: 650; }
+.geometry-canvas { flex: 1; min-height: 180px; width: 100%; display: block; touch-action: none; cursor: crosshair; background: #fff; }
+.geom-grid line { stroke: #edf1f4; stroke-width: 0.03; }
+.geom-axes line { stroke: #9fb0ba; stroke-width: 0.05; }
+.geom-line, .geom-vector, .geom-circle { fill: none; stroke: #1d5b75; stroke-width: 0.09; stroke-linecap: round; }
+.geom-polygon { fill: #4aa3c726; stroke: #1d5b75; stroke-width: 0.09; stroke-linejoin: round; }
+.geom-arrow { fill: #1d5b75; }
+.geom-preview { fill: none; stroke: #6a9eb3; stroke-width: 0.07; stroke-dasharray: 0.25 0.2; }
+.geom-point { fill: #1b5c78; stroke: #fff; stroke-width: 0.06; cursor: pointer; }
+.geom-point.selected { fill: #d65a31; r: 0.26; }
+.geom-label { font: 600 0.55px system-ui, sans-serif; fill: #223038; user-select: none; }
+.geom-measurements text { font: 600 0.5px Consolas, monospace; fill: #18495e; }
+#geometry-page > output { padding: 4px 10px; font-size: 12px; color: var(--muted); border-top: 1px solid #e7edf0; min-height: 24px; }
