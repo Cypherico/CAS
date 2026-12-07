@@ -8,6 +8,7 @@ import { createWidgetWorkspace } from './widget-workspace.mjs';
 import { createProgramWorkspace } from './program-workspace.mjs';
 import { createTutorSidebar } from './tutor-sidebar.mjs';
 import { calculate, catalog, systemVariableError } from '../core/engine.mjs';
+import { solveTvmField } from '../finance/finance.mjs';
 import { controls } from '../core/controls.mjs';
 import { activePaneOf, createSession, pageOf, pagePanes, problemOf, reduce } from '../core/session.mjs';
 import { decodeDocument, decodeRecovery, encodeDocument, encodeRecovery, newDocument, storageKey } from '../core/documents.mjs';
@@ -1176,6 +1177,82 @@ function openMatrixCreator() {
   renderGrid();
   dialog.showModal();
   dialog.querySelector('.matrix-grid input')?.select();
+}
+
+
+function openTvmSolver() {
+  let dialog = document.getElementById('tvm-solver-dialog');
+  if (!dialog) {
+    dialog = document.createElement('dialog');
+    dialog.id = 'tvm-solver-dialog';
+    dialog.className = 'tvm-solver-dialog';
+    dialog.setAttribute('aria-label', 'TVM Solver');
+    document.body.append(dialog);
+  }
+  const fields = [
+    ['n', 'N', '60', true],
+    ['i', 'I(%)', '5', true],
+    ['pv', 'PV', '10000', true],
+    ['pmt', 'PMT', '0', true],
+    ['fv', 'FV', '0', true],
+    ['ppy', 'P/Y', '12', false],
+    ['cpy', 'C/Y', '12', false],
+  ];
+  const form = document.createElement('form');
+  form.method = 'dialog';
+  const title = document.createElement('h2');
+  title.textContent = 'Finance TVM Solver';
+  const status = document.createElement('output');
+  status.setAttribute('role', 'status');
+  const inputs = {};
+  for (const [key, labelText, defVal, solvable] of fields) {
+    const row = document.createElement('div');
+    row.className = 'tvm-row';
+    const label = document.createElement('label');
+    label.textContent = labelText;
+    const inp = document.createElement('input');
+    inp.type = 'number'; inp.step = 'any'; inp.value = defVal;
+    inp.setAttribute('aria-label', labelText);
+    inputs[key] = inp;
+    row.append(label, inp);
+    if (solvable) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'Solve';
+      btn.onclick = () => {
+        try {
+          const vals = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, Number(el.value || 0)]));
+          vals.pmtAt = Number(pmtAtSel.value);
+          const ans = solveTvmField(key, vals);
+          inp.value = String(Number(ans.toPrecision(10)));
+          status.textContent = `${labelText} = ${inp.value}`;
+        } catch (err) {
+          status.textContent = err.message;
+        }
+      };
+      row.append(btn);
+    }
+    form.append(row);
+  }
+  const pmtRow = document.createElement('div');
+  pmtRow.className = 'tvm-row';
+  const pmtLab = document.createElement('label');
+  pmtLab.textContent = 'PmtAt';
+  const pmtAtSel = document.createElement('select');
+  pmtAtSel.innerHTML = '<option value="0">END</option><option value="1">BEGIN</option>';
+  pmtRow.append(pmtLab, pmtAtSel);
+  form.append(pmtRow);
+
+  const actions = document.createElement('div');
+  actions.className = 'dialog-actions';
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button'; closeBtn.textContent = 'Close';
+  closeBtn.onclick = () => dialog.close();
+  actions.append(closeBtn);
+  form.append(status, actions);
+  dialog.replaceChildren(form);
+  dialog.showModal();
+  inputs.n.focus();
 }
 
 function named(action) {

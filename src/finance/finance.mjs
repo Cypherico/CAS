@@ -205,3 +205,25 @@ export function calculateFinance(name, args) {
   }
   throw new TypeError('Unknown finance command.');
 }
+
+export function solveTvmField(target, state) {
+  const n = Number(state.n ?? 0);
+  const i = Number(state.i ?? 0);
+  const pv = Number(state.pv ?? 0);
+  const pmt = Number(state.pmt ?? 0);
+  const fv = Number(state.fv ?? 0);
+  const ppy = Number(state.ppy ?? 12);
+  const cpy = Number(state.cpy ?? 12);
+  const pmtAt = Number(state.pmtAt ?? 0);
+  const map = {
+    n: ['tvmn', [i, pv, pmt, fv, ppy, cpy, pmtAt]],
+    i: ['tvmi', [n, pv, pmt, fv, ppy, cpy, pmtAt]],
+    pv: ['tvmpv', [n, i, pmt, fv, ppy, cpy, pmtAt]],
+    pmt: ['tvmpmt', [n, i, pv, fv, ppy, cpy, pmtAt]],
+    fv: ['tvmfv', [n, i, pv, pmt, ppy, cpy, pmtAt]],
+  };
+  const entry = map[target];
+  if (!entry) throw new TypeError('Choose N, I%, PV, PMT, or FV to solve.');
+  const res = calculateFinance(entry[0], entry[1].map(approximate));
+  return Number(res.value);
+}

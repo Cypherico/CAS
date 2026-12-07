@@ -152,6 +152,7 @@ export const calculatorMenu = [
     command('Characteristic Polynomial', 'charPoly'), command('Construct Matrix', 'constructMat'),
   ], '7'),
   group('Finance', [
+    action('TVM Solver…', 'tvm-solver', '1'),
     group('TVM Functions', [
       command('Number of Periods (N)', 'tvmN', '1'), command('Interest Rate (I)', 'tvmI', '2'),
       command('Present Value (PV)', 'tvmPV', '3'), command('Payment (Pmt)', 'tvmPmt', '4'),
