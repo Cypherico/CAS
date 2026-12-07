@@ -299,16 +299,25 @@ export function parse(source) {
     expect(close);
     return elements;
   };
-  const argGroup = (close, boundSlots = false) => {
+  const argGroup = (close, boundSlots = false, limitFields = false) => {
     const elements = [];
     if (accept(close)) return elements;
     for (;;) {
-      if (boundSlots && peek().value === '□') {
+      const limitDirection = limitFields && elements.length === 2;
+      if (limitDirection && ['+', '-'].includes(peek().value) && peek(1).value === close) {
+        const direction = take();
+        elements.push({ type: 'number', value: direction.value === '+' ? '1' : '-1', at: direction.at });
+      } else if ((boundSlots || limitDirection) && peek().value === '□') {
         elements.push({ type: 'omitted', at: take().at });
       } else if (peek().value === ',' || peek().value === close) {
         elements.push({ type: 'omitted', at: peek().at });
       } else {
-        elements.push(expression());
+        const limitPoint = limitFields && elements.length === 1;
+        elements.push(expression(0, limitPoint));
+        if (limitPoint && ['+', '-'].includes(peek().value) && peek(1).value === close) {
+          const direction = take();
+          elements.push({ type: 'number', value: direction.value === '+' ? '1' : '-1', at: direction.at });
+        }
       }
       if (accept(',')) continue;
       break;
@@ -317,7 +326,7 @@ export function parse(source) {
     return elements;
   };
 
-  function expression(min = 0) {
+  function expression(min = 0, limitPoint = false) {
     const tok = take();
     const { value, at, kind } = tok;
     let left;
@@ -339,7 +348,8 @@ export function parse(source) {
         if (bounds[0].type !== 'omitted') args.push(...bounds);
         left = { type: 'call', name: value, args, at };
       } else if (['root', 'd', 'log', 'limit', 'sumseq', 'prodseq'].includes(value) && accept('[')) {
-        const fields = argGroup(']');
+        const fields = argGroup(']', false, value === 'limit');
+        if (value === 'limit' && fields.length === 3 && fields[2].type === 'omitted') fields.pop();
         expect('(');
         const [expression, ...extra] = argGroup(')');
         const length = value === 'limit' ? [2, 3] : value === 'd' ? [1, 2]
@@ -354,7 +364,7 @@ export function parse(source) {
       }
     }
     else if (value === '√') left = { type: 'call', name: 'sqrt', args: [expression(41)], at };
-    else if (value === '+' || value === '-') left = { type: 'prefix', op: value, arg: expression(30), at };
+    else if (value === '+' || value === '-') left = { type: 'prefix', op: value, arg: expression(30, limitPoint), at };
     else if (value === 'not') left = { type: 'call', name: 'not', args: [expression(4.5)], at };
     else if (value === '#') left = { type: 'indirection', arg: expression(60), at };
     else if (value === '∠') left = { type: 'anglePrefix', arg: expression(25), at };
@@ -380,6 +390,7 @@ export function parse(source) {
 
     for (;;) {
       const next = peek();
+      if (limitPoint && ['+', '-'].includes(next.value) && peek(1).value === ']') return left;
       if (next.kind === 'convOp' && min < 1.2) {
         take();
         const args = accept('(') ? argGroup(')') : [];
@@ -433,7 +444,7 @@ export function parse(source) {
         const target = parseTarget();
         left = { type: 'store', target, value: left, at: next.at };
       } else {
-        left = { type: 'binary', op, left, right: expression(level - (op.endsWith('^') ? 1 : 0)), at: next.at };
+        left = { type: 'binary', op, left, right: expression(level - (op.endsWith('^') ? 1 : 0), limitPoint), at: next.at };
       }
     }
   }

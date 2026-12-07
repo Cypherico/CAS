@@ -86,7 +86,7 @@ export const calculatorMenu = [
   ], '3'),
   group('Calculus', [
     action('Derivative', 'template:derivative', '1'), action('Derivative at a Point', 'template:point-derivative', '2'),
-    action('Integral', 'template:definite', '3'), command('Limit', 'limit', '4'), action('Sum', 'template:sum', '5'), action('Product', 'template:product', '6'),
+    action('Integral', 'template:definite', '3'), action('Limit…', 'limit-wizard', '4'), action('Sum', 'template:sum', '5'), action('Product', 'template:product', '6'),
     command('Function Minimum', 'fMin', '7'), command('Function Maximum', 'fMax', '8'), command('Tangent Line', 'tangentLine', '9'),
     command('Normal Line', 'normalLine', 'A'), command('Arc Length', 'arcLen', 'B'), group('Series', [
       command('Taylor Polynomial', 'taylor'), command('Series', 'series'), command('Dominant Term', 'dominantTerm'),
@@ -164,7 +164,12 @@ export const graphMenu = graph => [
   group('Graph Entry/Edit', [action('Function', 'graph-entry', '1')], '3'),
   group('Window / Zoom', graphSettings, '4'), group('Trace', [action('Graph Trace', 'graph-trace', '1')], '5'),
   group('Analyze Graph', graphAnalysis, '6'), group('Table', [action('Split-screen Table', 'graph-table', '1')], '7'),
-  unavailable('Geometry', '8'), action('Settings…', 'settings', '9'),
+  group('Geometry', [group('Points & Lines', [
+    unavailable('Point', '1'), unavailable('Point On', '2'), unavailable('Point by Coordinates', '3'),
+    unavailable('Intersection Point(s)', '4'), unavailable('Line', '5'), unavailable('Segment', '6'),
+    unavailable('Ray', '7'), action('Tangent', 'graph:tangent', '8'),
+    unavailable('Vector', '9'), unavailable('Circle Arc', 'A'),
+  ], '1')], '8'), action('Settings…', 'settings', '9'),
 ];
 
 export const insertMenu = [

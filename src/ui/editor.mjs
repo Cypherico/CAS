@@ -141,7 +141,9 @@ export function isBoundSymbol(text, variables = {}) {
 export function expressionTokens(input, cursor, variables) {
   const parts = Array.from(input.matchAll(tokens), match => {
     const [text] = match;
-    const command = '∫∑∏'.includes(text) || Object.hasOwn(commands, text.toLowerCase()) || /^(define|delvar|zinterval_1prop)$/i.test(text);
+    const name = text.toLowerCase();
+    const command = '∫∑∏'.includes(text) || /^(define|delvar|zinterval_1prop)$/.test(name) ||
+      Object.hasOwn(commands, name) && (name !== 'd' || /^\s*[[(]/.test(input.slice(match.index + text.length)));
     return { text, display: displayToken(text), at: match.index, command,
       bound: !command && isBoundSymbol(text, variables) };
   });

@@ -1,12 +1,12 @@
 import { dataModel } from '../spreadsheet/data.mjs';
-import { analyzeGraph, evaluateGraph, graphDisplay, graphFunction, graphInput, graphMeasurement, graphNumber, graphParameters, graphRelation, graphScope, graphSnap, graphWindow, sampleGraph, validSlider, validWindow, zoomWindow } from './graph.mjs';
+import { analyzeGraph, evaluateGraph, graphDisplay, graphFunction, graphHoles, graphInput, graphMeasurement, graphNumber, graphParameters, graphRelation, graphScope, graphSnap, graphWindow, sampleCurve, sampleGraph, tangentSegment, validSlider, validWindow, zoomWindow } from './graph.mjs';
 import { approximate } from '../core/numbers.mjs';
 import { contextualTemplate, editMathText, mathClickSelection, paintMathEntry, spatialExpression, structuralDeletion, templateContext } from '../ui/templates.mjs';
 import { calculatorSpelling, correctCommandSpelling, spellingReviewMessage } from '../ui/editor.mjs';
 
 const colors = ['#245aa7', '#a33532', '#227065', '#845925', '#755092', '#43547a', '#6b671e', '#89476a'];
 const actions = { zero: 'Zero', minimum: 'Minimum', maximum: 'Maximum', intersection: 'Intersection', inflection: 'Inflection',
-  slope: 'dy/dx', integral: 'Integral', area: 'Bounded Area' };
+  slope: 'dy/dx', tangent: 'Tangent', integral: 'Integral', area: 'Bounded Area' };
 const graphDefinition = value => calculatorSpelling(value.trim().replace(/^(?:f\d*\s*\(\s*x\s*\)|y)\s*=\s*/i, ''));
 const svg = (tag, attrs) => {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -35,7 +35,11 @@ export function createGraphWorkspace(host, onChange) {
   let data, variables, settings, active, curves = [], toolMode = '', traceMarker = null, showTable = false;
   const display = value => graphDisplay(value, settings?.graphDecimals);
   const coordinate = ({ x, y }) => '(' + display(x) + ', ' + display(y) + ')';
-  const describe = item => item ? item.title + ' · ' + (item.value === undefined ? coordinate(item.marker) : display(item.value)) : '';
+  const describe = item => {
+    if (!item) return '';
+    if (item.tangent) return 'Tangent · ' + coordinate(item.marker) + ' · dy/dx = ' + display(item.value);
+    return item.title + ' · ' + (item.value === undefined ? coordinate(item.marker) : display(item.value));
+  };
   let displayVariables;
   let compiled = [], compileErrors = [];
   const resultsByPage = new WeakMap();
@@ -47,7 +51,7 @@ export function createGraphWorkspace(host, onChange) {
   let spellingReview;
   let drag = null, panFrame = 0, hoverFrame = 0, wheelFrame = 0, wheelWindow = null, status = '';
   let boxCorner = null, boxEnd = null;
-  const boundedMode = () => toolMode && !['window', 'trace', 'slope', 'box', 'visibility'].includes(toolMode);
+  const boundedMode = () => toolMode && !['window', 'trace', 'slope', 'tangent', 'box', 'visibility'].includes(toolMode);
   function setPrompt(text) {
     prompt.textContent = text;
     prompt.hidden = !text;
@@ -73,6 +77,14 @@ export function createGraphWorkspace(host, onChange) {
     }
     for (const item of results) {
       if (item.functions?.some(index => data.hiddenCurves?.includes(index))) continue;
+      if (item.tangent) {
+        const segment = tangentSegment(item.marker, item.value, data.window);
+        if (segment) {
+          const [start, end] = segment;
+          plot.append(svg('line', { x1: x(start.x), y1: y(start.y), x2: x(end.x), y2: y(end.y),
+            class: 'plot-marker plot-tangent', stroke: '#9b4637', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' }));
+        }
+      }
       const shading = item.shading;
       if (!shading) continue;
       const segments = [];
@@ -119,7 +131,7 @@ export function createGraphWorkspace(host, onChange) {
       const text = svg('text', { x: lx, y: ly,
         'text-anchor': lx > width - 170 ? 'end' : 'start',
         class: 'plot-marker plot-coordinate' + (selected ? ' selected-object' : ''), ...metadata });
-      text.textContent = item.labelAnchor ? describe(item) : coordinate(marker);
+      text.textContent = item.labelAnchor || item.tangent ? describe(item) : coordinate(marker);
       plot.append(text);
     }
   }
@@ -264,17 +276,11 @@ export function createGraphWorkspace(host, onChange) {
         let path = '', previous;
         const shadeSegments = [];
         let segment;
-        const samples = sampleGraph(fn, xMin, xMax, 480);
+        const samples = sampleCurve(fn, xMin, xMax, 240, yMax - yMin);
         for (const point of samples) {
           const coordinate = x(point.x).toFixed(1) + ' ' + Math.max(-height, Math.min(height * 2, y(point.y))).toFixed(1);
           if (Number.isFinite(point.y)) {
-            let continuous = Number.isFinite(previous?.y);
-            if (continuous && Math.abs(y(point.y) - y(previous.y)) > height * 1.4) {
-              const middle = evaluateGraph(fn, (point.x + previous.x) / 2);
-              const expected = point.y / 2 + previous.y / 2;
-              continuous = Number.isFinite(middle) &&
-                Math.abs(middle - expected) < Math.abs(point.y - previous.y) * 0.35;
-            }
+            const continuous = Number.isFinite(previous?.y);
             path += (continuous ? 'L' : 'M') + coordinate;
             if (relation) {
               const px = x(point.x), py = y(point.y);
@@ -300,6 +306,11 @@ export function createGraphWorkspace(host, onChange) {
         plot.append(svg('path', { d: path, stroke: colors[index], 'data-curve-index': index,
           class: 'plot-curve' + (hidden ? ' plot-curve-hidden' : '') +
             (['<', '>'].includes(relation) ? ' plot-inequality-open' : '') }));
+        for (const hole of graphHoles(fn, data.window)) {
+          plot.append(svg('circle', { cx: x(hole.x), cy: y(hole.y), r: 3.5, fill: 'var(--paper)',
+            stroke: colors[index], 'stroke-width': 1.5, 'pointer-events': 'none', class: 'plot-hole',
+            opacity: hidden ? 0.35 : 1 }));
+        }
         const desired = width * (index % 2 === 0 ? 0.68 : 0.36);
         const visible = samples.filter(point => Number.isFinite(point.y) && y(point.y) > 32 && y(point.y) < height - 30 &&
           x(point.x) > 35 && x(point.x) < width - 125);
@@ -531,7 +542,7 @@ export function createGraphWorkspace(host, onChange) {
       const row = document.createElement('div');
       const label = document.createElement('button');
       const range = document.createElement('input');
-      const value = document.createElement('output');
+      const value = document.createElement('input');
       label.type = 'button';
       label.textContent = slider.name;
       label.dataset.sliderName = slider.name;
@@ -545,10 +556,36 @@ export function createGraphWorkspace(host, onChange) {
       for (const [key, value] of Object.entries({ min: slider.minimum, max: slider.maximum, step: slider.step, value: slider.value })) range[key] = value;
       range.setAttribute('aria-label', 'Slider ' + slider.name);
       range.addEventListener('pointerdown', () => selectObject({ type: 'slider', name: slider.name }));
-      value.textContent = display(slider.value);
+      value.type = 'number';
+      value.min = slider.minimum;
+      value.max = slider.maximum;
+      value.step = 'any';
+      value.required = true;
+      value.value = slider.value;
+      value.setAttribute('aria-label', 'Value for slider ' + slider.name);
+      const update = next => {
+        if (next !== data.sliders.find(item => item.name === slider.name)?.value) {
+          onChange({ ...data, sliders: data.sliders.map(item => item.name === slider.name ? { ...item, value: next } : item) });
+        }
+      };
       range.addEventListener('input', () => {
-        value.textContent = display(range.valueAsNumber);
-        onChange({ ...data, sliders: data.sliders.map(item => item.name === slider.name ? { ...item, value: range.valueAsNumber } : item) });
+        value.value = range.value;
+        update(range.valueAsNumber);
+      });
+      function commitValue() {
+        if (!value.validity.valid) return false;
+        const next = value.valueAsNumber;
+        range.value = next;
+        update(next);
+        return true;
+      }
+      value.addEventListener('change', () => {
+        if (!commitValue()) value.value = data.sliders.find(item => item.name === slider.name).value;
+      });
+      value.addEventListener('keydown', event => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        if (!commitValue()) value.reportValidity();
       });
       row.append(label, range, value);
       sliders.append(row);
@@ -832,7 +869,7 @@ export function createGraphWorkspace(host, onChange) {
 
   function boundPrompt() {
     setPrompt(curveStep === 1 ? 'Select a function' : curveStep === 2 ? 'Select the second function'
-      : bound === null ? 'Lower bound?' : 'Upper bound?');
+      : toolMode === 'tangent' ? 'Point of tangency?' : bound === null ? 'Lower bound?' : 'Upper bound?');
   }
 
   function openTool(mode) {
@@ -860,7 +897,7 @@ export function createGraphWorkspace(host, onChange) {
     }
     toolMode = mode;
     tool.hidden = false;
-    const singlePoint = ['trace', 'slope'].includes(mode);
+    const singlePoint = ['trace', 'slope', 'tangent'].includes(mode);
     const form = document.createElement('form');
     const title = document.createElement('strong');
     title.textContent = actions[mode] ?? (mode === 'window' ? 'Window settings' : 'Graph trace');
@@ -888,10 +925,13 @@ export function createGraphWorkspace(host, onChange) {
         first.addEventListener('change', () => {
           curveStep = needsSecond ? 2 : 0;
           showAnalysisCurves(form);
-          if (boundedMode()) boundPrompt();
+          if (boundedMode() || mode === 'tangent') boundPrompt();
         });
       }
-      if (singlePoint) field(form, 'x', (data.window.xMin + data.window.xMax) / 2);
+      if (singlePoint) {
+        field(form, 'x', (data.window.xMin + data.window.xMax) / 2);
+        if (mode === 'tangent') curveStep = selection?.type === 'curve' ? 0 : 1;
+      }
       else {
         field(form, 'Lower bound', data.window.xMin);
         field(form, 'Upper bound', data.window.xMax);
@@ -931,8 +971,8 @@ export function createGraphWorkspace(host, onChange) {
         }
         const lower = values['Lower bound'], upper = values['Upper bound'];
         const item = { id: ++resultId, title: title.textContent, functions: [values.Function, ...(needsSecond ? [values['Second function']] : [])] };
-        if (['slope', 'integral', 'area'].includes(mode)) {
-          const value = graphMeasurement(mode, fn, other, values.x ?? lower, upper);
+        if (['slope', 'tangent', 'integral', 'area'].includes(mode)) {
+          const value = graphMeasurement(mode === 'tangent' ? 'slope' : mode, fn, other, values.x ?? lower, upper);
           if (singlePoint) item.marker = { x: values.x, y: evaluateGraph(fn, values.x) };
           else {
             const points = sampleGraph(fn, lower, upper, 220)
@@ -944,6 +984,7 @@ export function createGraphWorkspace(host, onChange) {
             if (center) item.labelAnchor = { x: center.x, y: (center.y + center.other) / 2 };
           }
           item.value = value;
+          if (mode === 'tangent') item.tangent = true;
         } else {
           item.marker = analyzeGraph(mode, fn, other, lower, upper);
         }
@@ -953,7 +994,7 @@ export function createGraphWorkspace(host, onChange) {
         plot.focus({ preventScroll: true });
       } catch (error) {
         setStatus(error.message);
-        if (boundedMode()) boundPrompt();
+        if (boundedMode() || mode === 'tangent') boundPrompt();
         drawMarker();
       }
     });
@@ -970,7 +1011,7 @@ export function createGraphWorkspace(host, onChange) {
     showAnalysisCurves(form);
     form.querySelector('input:not([type=hidden]), select').focus({ preventScroll: true });
     if (mode === 'trace') form.requestSubmit();
-    else if (boundedMode()) boundPrompt();
+    else if (boundedMode() || mode === 'tangent') boundPrompt();
   }
 
   const viewportPosition = event => {
@@ -1001,7 +1042,7 @@ export function createGraphWorkspace(host, onChange) {
   }
 
   function chooseBound(x, form) {
-    if (['trace', 'slope'].includes(toolMode)) {
+    if (['trace', 'slope', 'tangent'].includes(toolMode)) {
       form.elements.namedItem('x').value = graphInput(x);
       form.requestSubmit();
     } else if (bound === null) {

@@ -93,7 +93,11 @@ export function templateIcon(kind, field, count = 3) {
       shape = node('mrow', node('munderover', sign, node('mrow', slot(0), op('='), slot(1)), slot(2)), gap(), parenthesized(slot(3)));
       break;
     }
-    case 'limit': shape = node('mrow', node('munder', node('mi', 'lim'), node('mrow', slot(0), op('→'), slot(1))), gap(), parenthesized(slot(2))); break;
+    case 'limit': {
+      const point = count === 4 || !field ? node('msup', slot(1), slot(3)) : slot(1);
+      shape = node('mrow', node('munder', node('mi', 'lim'), node('mrow', slot(0), op('→'), point)), gap(), parenthesized(slot(2)));
+      break;
+    }
     default: shape = node('mrow', slot(0), op(','), slot(1));
   }
   return node('math', shape);
@@ -122,7 +126,7 @@ function group(input, start, allowIncomplete = false) {
 
 export function templateRegions(input, from = 0, to = input.length) {
   const regions = [];
-  const pattern = /"(?:[^"\\]|\\.)*(?:"|$)|(?:\b(root|d|log|limit|system|sqrt|abs|piecewise)|[√∫∑∏])(?=[[(])|[\p{L}\d_.□]+\^|\b[a-z]_\d+\b|[([{]/giu;
+  const pattern = /"(?:[^"\\]|\\.)*(?:"|$)|(?:root|d|log|limit|system|sqrt|abs|piecewise|[√∫∑∏])(?=[[(])|(?:(?:\d+(?:\.\d*)?|\.\d+)(?:e[+−-]?\d+)?|[\p{L}_][\p{L}\p{M}\d_.]*|□)\^|\p{L}_\d+(?![\p{L}\p{M}\d_.])|[\p{L}_][\p{L}\p{M}\d_.]*|[([{]/giu;
   const section = input.slice(0, to);
   pattern.lastIndex = from;
   const powerEnd = exponent => {
@@ -132,7 +136,7 @@ export function templateRegions(input, from = 0, to = input.length) {
     const end = exponent + (token?.length ?? 0);
     return [end, [exponent, end]];
   };
-  let match;
+  let match, callOpening = -1;
   while ((match = pattern.exec(section))) {
     const raw = match[0];
     if (raw.startsWith('"')) continue;
@@ -144,14 +148,14 @@ export function templateRegions(input, from = 0, to = input.length) {
       [end, field] = powerEnd(exponent);
       kind = 'power';
       fields = [[start, exponent - 1], field];
-    } else if (/^[a-z]_\d+$/i.test(raw)) {
+    } else if (/^\p{L}_\d+$/u.test(raw)) {
       end = start + raw.length;
       kind = 'subscript';
       fields = [[start, start + 1], [start + 2, end]];
     } else if (raw === '(' || raw === '[' || raw === '{') {
       const first = group(input, start);
       if (!first) continue;
-      if (raw === '(' && input.slice(first.end, first.end + 2) === '/(') {
+      if (raw === '(' && start !== callOpening && input.slice(first.end, first.end + 2) === '/(') {
         const second = group(input, first.end + 1);
         if (!second) continue;
         kind = 'fraction';
@@ -172,6 +176,11 @@ export function templateRegions(input, from = 0, to = input.length) {
     } else {
       const name = raw.toLowerCase();
       const opening = pattern.lastIndex;
+      if (!['root', 'd', 'log', 'limit', 'system', 'sqrt', 'abs', 'piecewise', '√', '∫', '∑', '∏'].includes(name) ||
+          !['(', '['].includes(input[opening])) {
+        callOpening = opening + (/^\s*/u.exec(section.slice(opening))[0].length);
+        continue;
+      }
       const first = group(name === 'piecewise' ? section : input, opening, name === 'piecewise');
       if (!first) continue;
       const second = input[opening] === '[' && input[first.end] === '(' ? group(input, first.end) : null;
@@ -179,7 +188,8 @@ export function templateRegions(input, from = 0, to = input.length) {
       kind = ({ '√': 'sqrt', '∫': 'integral', '∑': 'sum', '∏': 'product', d: 'derivative', abs: 'absolute' })[name] ?? name;
       fields = first.fields;
       if (second) {
-        fields = [...fields, ...second.fields];
+        fields = name === 'limit' && first.fields.length === 3
+          ? [...fields.slice(0, 2), ...second.fields, fields[2]] : [...fields, ...second.fields];
         if (name === '∫') kind = 'definite';
         if (name === 'log') kind = 'log-base';
         if (name === 'd' && first.fields.length === 2) {
@@ -259,6 +269,31 @@ export function structuralDeletion(source, start, end, forward) {
   if (!template || !['fraction', 'power', 'root', 'log-base', 'sqrt', 'absolute', 'derivative',
     'second-derivative', 'nth-derivative', 'integral', 'definite', 'limit', 'sum', 'product', 'matrix', 'list', 'piecewise'].includes(template.kind) ||
       end > template.end) return bracketDeletion(source, start, end, forward);
+  if (['integral', 'definite'].includes(template.kind)) {
+    // The closing delimiter is hidden in MathML, so the outer caret and the
+    // end of dx look adjacent. Delete the visible variable at either position.
+    const differential = template.fields.at(-1);
+    if (!forward && start === template.end && start === end) [start, end] = [differential[1], differential[1]];
+    if (!forward && end === template.end && start >= differential[0]) end = differential[1];
+    const field = template.fields.find(([from, to]) => start >= from && end <= to);
+    if (field) {
+      const [from, to] = field;
+      const collapsed = start === end;
+      const left = collapsed && !forward ? start - 1 : start;
+      const right = collapsed && forward ? end + 1 : end;
+      if (left >= from && right <= to && left < right && (collapsed || source.slice(left, right) !== '□')) {
+        const blank = left === from && right === to;
+        return {
+          input: source.slice(0, left) + (blank ? '□' : '') + source.slice(right),
+          start: left,
+          end: left + Number(blank),
+        };
+      }
+      if (field === differential && source.slice(from, to) === '□' && (!forward && left < from || forward && right > to)) {
+        return { input: source, start: from, end: to };
+      }
+    }
+  }
   const fields = template.fields.map(([left, right]) => source.slice(left, right));
   const blank = value => !value || value === '□';
   const box = template.fields.findIndex(([left, right]) => start >= left && end <= right);
@@ -334,15 +369,22 @@ export function spatialExpression(source, cursor, selectionEnd, variables) {
     let at = start;
     for (const region of depth < 24 ? templateRegions(source, start, end) : []) {
       items.push(...plain(at, region.start));
+      const count = cursor < 0 && region.kind === 'limit' && region.fields.length === 4 &&
+        ['', '□'].includes(source.slice(...region.fields[3]).trim()) ? 3 : region.fields.length;
       const shape = templateIcon(region.kind, index => {
         const field = region.fields[index];
         if (!field) return node('mtext', ' ');
         const [left, right] = field;
-        const pieces = render(left, right, depth + 1);
+        const suffix = region.kind === 'limit' && region.fields.length === 3 && index === 1
+          ? /[+−-]\s*$/.exec(source.slice(left, right)) : null;
+        const pieces = suffix?.index > 0
+          ? [node('msup', node('mrow', ...render(left, left + suffix.index, depth + 1)),
+            node('mrow', ...plain(left + suffix.index, right)))]
+          : render(left, right, depth + 1);
         if (left === right) pieces.push(emptyField(left, right));
         const slot = sourceRange(node('mrow', ...pieces), left, right, 'data-math-slot');
         return slot;
-      }, region.fields.length).firstChild;
+      }, count).firstChild;
       if (region.kind === 'subscript' && highlights.some(token => token.bound && token.at === region.start)) {
         shape.classList.add('bound-symbol');
       }
@@ -376,6 +418,11 @@ export function paintMathEntry(preview, input, variables) {
   if (rect.right > frame.right - 12) preview.scrollLeft += rect.right - frame.right + 12;
   else if (rect.left < frame.left + 6) preview.scrollLeft -= frame.left + 6 - rect.left;
   if (!anchor) { caret?.remove(); return; }
+  const fontSize = Number.parseFloat(getComputedStyle(anchor).fontSize);
+  const caretHeight = Math.max(8, fontSize * .9);
+  const top = rect.bottom - caretHeight * .83;
+  if (top < frame.top + 4) preview.scrollTop -= frame.top + 4 - top;
+  else if (top + caretHeight > frame.bottom - 4) preview.scrollTop += top + caretHeight - frame.bottom + 4;
   const position = anchor.getBoundingClientRect();
   if (!caret) {
     caret = document.createElement('span');
@@ -385,10 +432,7 @@ export function paintMathEntry(preview, input, variables) {
   }
   const inset = value[start] === '□' ? 3 : 0;
   caret.style.left = (position.left - frame.left + preview.scrollLeft + inset) + 'px';
-  const fontSize = Number.parseFloat(getComputedStyle(anchor).fontSize);
-  const caretHeight = Math.max(8, fontSize * .9);
-  const top = position.bottom - caretHeight * .83;
-  caret.style.top = (top - frame.top + preview.scrollTop) + 'px';
+  caret.style.top = (position.bottom - caretHeight * .83 - frame.top + preview.scrollTop) + 'px';
   caret.style.height = caretHeight + 'px';
 }
 

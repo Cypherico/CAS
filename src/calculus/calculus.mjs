@@ -1,6 +1,6 @@
 import { approximate, exact, integer, numeric, real } from '../core/numbers.mjs';
 import { angleScale } from './numeric-functions.mjs';
-import { combine, constant, list, one, operation, squareRoot, symbol, truth, undefValue, zero } from '../core/values.mjs';
+import { combine, constant, infinitySign, isInfinity, list, one, operation, squareRoot, symbol, truth, undefValue, zero } from '../core/values.mjs';
 import { matrix } from '../core/collections.mjs';
 import { numericalSolve } from '../algebra/numerical-solver.mjs';
 
@@ -24,10 +24,25 @@ export function substituteValue(expr, varName, replacement) {
     const left = expr.left === undefined ? undefined : substituteValue(expr.left, varName, replacement);
     const right = substituteValue(expr.right, varName, replacement);
     if (expr.op === 'not') return operation('not', undefined, right);
+    if (expr.op === 'and' || expr.op === 'or') {
+      if (left.type === 'boolean') return expr.op === 'and' ? (left.value ? right : left) : (left.value ? left : right);
+      if (right.type === 'boolean') return expr.op === 'and' ? (right.value ? left : right) : (right.value ? right : left);
+      return operation(expr.op, left, right);
+    }
     return combine(expr.op, left, right);
   }
   if (expr.type === 'function') {
-    return { ...expr, args: expr.args.map(a => substituteValue(a, varName, replacement)) };
+    const substitute = argument => substituteValue(argument, varName, replacement);
+    if (expr.name === 'piecewise') {
+      for (let i = 0; i < expr.args.length; i += 2) {
+        if (!expr.args[i + 1]) return substitute(expr.args[i]);
+        const condition = substitute(expr.args[i + 1]);
+        if (condition.type !== 'boolean') return { ...expr, args: expr.args.slice(i).map(substitute) };
+        if (condition.value) return substitute(expr.args[i]);
+      }
+      return undefValue();
+    }
+    return { ...expr, args: expr.args.map(substitute) };
   }
   if (expr.type === 'list') return list(expr.items.map(i => substituteValue(i, varName, replacement)));
   if (expr.type === 'matrix') return matrix(expr.rows.map(r => r.map(c => substituteValue(c, varName, replacement))));
@@ -77,9 +92,126 @@ export function simplifySymbolic(val) {
   return operation(op, left, right);
 }
 
-export function diffExpr(expr, varName, order = 1, settings = {}) {
-  if (expr.type === 'list') return list(expr.items.map(item => diffExpr(item, varName, order, settings)));
-  if (expr.type === 'matrix') return matrix(expr.rows.map(row => row.map(cell => diffExpr(cell, varName, order, settings))));
+// Compile affine real predicates into tests at a point and infinitesimally
+// to either side of it. Branches retain their original first-match ordering.
+function piecewisePartition(node, variable) {
+  const boundaries = new Map();
+  function compile(condition) {
+    if (condition.type === 'boolean') return () => condition.value;
+    const { op, left, right } = condition;
+    if (op === 'and' || op === 'or') {
+      const a = compile(left), b = compile(right);
+      if (!a || !b) return null;
+      return op === 'and' ? (x, side) => a(x, side) && b(x, side) : (x, side) => a(x, side) || b(x, side);
+    }
+    if (!['=', '≠', '<', '≤', '>', '≥'].includes(op)) return null;
+    const line = matchLinear(combine('-', left, right), variable);
+    if (!line || !numeric(line.a) || !numeric(line.b)) return null;
+    if (zero(line.a)) return () => combine(op, line.b, zeroVal).value;
+    const boundary = combine('/', neg(line.b), line.a);
+    const key = real(boundary);
+    if (!Number.isFinite(key)) return null;
+    boundaries.set(key, boundary);
+    const sign = Math.sign(real(line.a));
+    return (x, side) => {
+      const comparison = combine('=', x, boundary).value
+        ? side : combine('<', x, boundary).value ? -1 : 1;
+      return combine(op, exact(BigInt(sign * comparison)), zeroVal).value;
+    };
+  }
+  const branches = [];
+  for (let i = 0; i < node.args.length; i += 2) {
+    const predicate = i + 1 < node.args.length ? compile(node.args[i + 1]) : () => true;
+    if (!predicate) return null;
+    branches.push({ value: node.args[i], predicate });
+  }
+  return {
+    boundaries: [...boundaries.values()].sort((a, b) => real(a) - real(b)),
+    at: (x, side) => branches.find(({ predicate }) => predicate(x, side))?.value,
+  };
+}
+
+function selectPiecewise(node, variable, at, side) {
+  if (node.type === 'function' && node.name === 'piecewise') {
+    const partition = piecewisePartition(node, variable);
+    if (!partition) return null;
+    const branch = partition.at(at, side);
+    return branch ? selectPiecewise(branch, variable, at, side) : undefValue();
+  }
+  if (node.type === 'operation') {
+    const left = node.left && selectPiecewise(node.left, variable, at, side);
+    const right = selectPiecewise(node.right, variable, at, side);
+    if (right === null || left === null) return null;
+    if (left === node.left && right === node.right) return node;
+    if (left?.type === 'undef' || right?.type === 'undef') return undefValue();
+    return operation(node.op, left, right);
+  }
+  if (node.type === 'function') {
+    const args = node.args.map(arg => selectPiecewise(arg, variable, at, side));
+    if (args.includes(null)) return null;
+    return args.every((arg, i) => arg === node.args[i]) ? node : { ...node, args };
+  }
+  return node;
+}
+
+export function piecewiseIntervals(node, variable, lower, upper, lo, hi) {
+  if (node.type !== 'function' || node.name !== 'piecewise' || !Number.isFinite(lo) || !Number.isFinite(hi)) return null;
+  const partition = piecewisePartition(node, variable);
+  if (!partition) return null;
+  const ascending = lo <= hi;
+  const first = ascending ? lower : upper, last = ascending ? upper : lower;
+  const start = Math.min(lo, hi), finish = Math.max(lo, hi);
+  const points = [first, ...partition.boundaries.filter(point => real(point) > start && real(point) < finish), last];
+  const intervals = [];
+  for (let i = 0; i + 1 < points.length && start < finish; i++) {
+    const a = points[i], b = points[i + 1];
+    intervals.push({
+      lower: ascending ? a : b,
+      upper: ascending ? b : a,
+      expression: partition.at(numeric(a) ? a : approximate(start), 1),
+    });
+  }
+  return intervals;
+}
+
+function piecewiseDerivative(node, variable, differentiate, resolve) {
+  const partition = piecewisePartition(node, variable);
+  if (!partition) return null;
+  const args = [], x = symbol(variable);
+  const branchDerivative = branch => branch ? differentiate(branch) : undefValue();
+  const at = (value, point, side = 0) => {
+    try {
+      const selected = side ? selectPiecewise(value, variable, point, side) : value;
+      return selected ? resolve(substituteValue(selected, variable, point)) : undefValue();
+    }
+    catch (error) { if (error instanceof RangeError) return undefValue(); throw error; }
+  };
+  const equal = (a, b) => {
+    if (numeric(a) && numeric(b)) return combine('=', a, b).value;
+    return a.type !== 'undef' && !isInfinity(a) && a.name !== 'd' &&
+      !containsSymbol(a, variable) && JSON.stringify(a) === JSON.stringify(b);
+  };
+  let lower;
+  for (const boundary of partition.boundaries) {
+    const before = partition.at(boundary, -1), after = partition.at(boundary, 1), point = partition.at(boundary, 0);
+    const beforeSlope = branchDerivative(before), afterSlope = branchDerivative(after);
+    const high = operation('<', x, boundary);
+    args.push(beforeSlope, lower ? operation('and', lower, high) : high);
+    const value = point && at(point, boundary);
+    const slope = at(beforeSlope, boundary, -1);
+    const smooth = before && after && value && equal(value, at(before, boundary, -1)) &&
+      equal(value, at(after, boundary, 1)) && equal(slope, at(afterSlope, boundary, 1));
+    args.push(smooth ? slope : undefValue(), operation('=', x, boundary));
+    lower = operation('>', x, boundary);
+  }
+  const last = partition.boundaries.at(-1);
+  args.push(branchDerivative(partition.at(last ?? zeroVal, 1)));
+  return { type: 'function', name: 'piecewise', args };
+}
+
+export function diffExpr(expr, varName, order = 1, settings = {}, resolve = value => value) {
+  if (expr.type === 'list') return list(expr.items.map(item => diffExpr(item, varName, order, settings, resolve)));
+  if (expr.type === 'matrix') return matrix(expr.rows.map(row => row.map(cell => diffExpr(cell, varName, order, settings, resolve))));
 
   const radScale = angleScale(settings.angle);
   const scaleFactor = settings.angle === 'degree' ? combine('/', constant('pi'), exact(180n))
@@ -88,6 +220,10 @@ export function diffExpr(expr, varName, order = 1, settings = {}) {
     : settings.angle === 'gradian' ? combine('/', exact(200n), constant('pi')) : oneVal;
 
   function d1(node) {
+    if (node.type === 'undef') return node;
+    if (node.type === 'function' && node.name === 'piecewise') {
+      return piecewiseDerivative(node, varName, d1, resolve) ?? { type: 'function', name: 'd', args: [node, symbol(varName)] };
+    }
     if (!containsSymbol(node, varName)) return zeroVal;
     if (node.type === 'symbol') return node.name === varName ? oneVal : zeroVal;
     if (node.type === 'operation') {
@@ -124,9 +260,12 @@ export function diffExpr(expr, varName, order = 1, settings = {}) {
     if (node.type === 'function' && node.args.length >= 1) {
       const u = node.args[0];
       const du = d1(u);
-      if (zero(du)) return zeroVal;
       const fn = node.name;
       const fnNode = (name, arg = u) => ({ type: 'function', name, args: [arg], ...(node.radians ? { radians: true } : {}) });
+      if (fn === 'log' && containsSymbol(node.args[1], varName)) {
+        return d1(operation('/', fnNode('ln'), fnNode('ln', node.args[1])));
+      }
+      if (zero(du)) return zeroVal;
       let outer;
       switch (fn) {
         case 'sqrt': outer = combine('/', oneVal, combine('*', twoVal, node)); break;
@@ -141,7 +280,10 @@ export function diffExpr(expr, varName, order = 1, settings = {}) {
           outer = combine('/', oneVal, combine('*', u, fnNode('ln', base)));
           break;
         }
-        case 'abs': outer = fnNode('sign'); break;
+        case 'abs': return { type: 'function', name: 'piecewise', args: [
+          du, operation('>', u, zeroVal), neg(du), operation('<', u, zeroVal),
+          zeroVal, operation('=', du, zeroVal),
+        ] };
         case 'sign': return zeroVal;
         case 'sin': outer = combine('*', node.radians ? oneVal : scaleFactor, fnNode('cos')); break;
         case 'cos': outer = combine('*', node.radians ? minusOne : neg(scaleFactor), fnNode('sin')); break;
@@ -207,6 +349,65 @@ export function antiderivative(expr, varName, settings = {}) {
   const lnAbs = u => ({ type: 'function', name: 'ln', args: [absX(u)] });
   const radScale = angleScale(settings.angle);
 
+  const factorize = value => value.op === '*'
+    ? [...factorize(value.left), ...factorize(value.right)] : [value];
+  const circularWave = value => value?.type === 'function' &&
+    ['sin', 'cos'].includes(value.name) && value.args.length === 1;
+  const otherWave = wave => ({ ...wave, name: wave.name === 'sin' ? 'cos' : 'sin' });
+  const angularFrequency = wave => {
+    const turn = settings.angle === 'degree' ? 180n : settings.angle === 'gradian' ? 200n : null;
+    return turn && !wave.radians ? combine('/', constant('pi'), exact(turn)) : oneVal;
+  };
+
+  function trigMonomial(wave, variable, degree, frequency) {
+    const sine = wave.name === 'sin';
+    const companion = otherWave(wave);
+    const firstTerm = combine('/', combine('*', combine('^', variable, exact(BigInt(degree))), companion), frequency);
+    if (degree === 0) return sine ? neg(firstTerm) : firstTerm;
+    const lowerIntegral = trigMonomial(companion, variable, degree - 1, frequency);
+    const correction = combine('*', combine('/', exact(BigInt(degree)), frequency), lowerIntegral);
+    return sine ? combine('-', correction, firstTerm) : combine('-', firstTerm, correction);
+  }
+
+  function radicalTrigIntegral(wave, weight) {
+    const radical = wave.args[0];
+    if (radical?.type !== 'function' || radical.name !== 'sqrt' || radical.args.length !== 1) return null;
+    const radicand = matchLinear(radical.args[0], varName);
+    const linearWeight = matchLinear(weight, varName);
+    if (!radicand || !numeric(radicand.a) || zero(radicand.a) || !linearWeight) return null;
+
+    // u = sqrt(a*x+b) gives x = (u²-b)/a and dx = (2*u/a) du.
+    const slope = combine('/', linearWeight.a, radicand.a);
+    const offset = combine('-', linearWeight.b, combine('*', radicand.b, slope));
+    const frequency = angularFrequency(wave);
+    const cubic = combine('*', slope, trigMonomial(wave, radical, 3, frequency));
+    const linear = combine('*', offset, trigMonomial(wave, radical, 1, frequency));
+    return simplifySymbolic(combine('*', combine('/', twoVal, radicand.a), combine('+', cubic, linear)));
+  }
+
+  function exponentialTrigProduct(trig, factors) {
+    const dependent = factors.filter(value => containsSymbol(value, varName));
+    if (dependent.length !== 1) return null;
+    const [exponential] = dependent;
+    if (exponential.op !== '^') return null;
+    const naturalBase = exponential.left.type === 'constant' && exponential.left.name === 'e';
+    const positiveBase = numeric(exponential.left) && real(exponential.left) > 0 && !one(exponential.left);
+    if (!naturalBase && !positiveBase) return null;
+
+    const growth = matchLinear(exponential.right, varName);
+    const phase = matchLinear(trig.args[0], varName);
+    if (!growth || !phase || !numeric(growth.a) || !numeric(phase.a) || zero(growth.a) || zero(phase.a)) return null;
+    const rate = naturalBase ? growth.a : combine('*', growth.a, { type: 'function', name: 'ln', args: [exponential.left] });
+    const frequency = combine('*', phase.a, angularFrequency(trig));
+    const companion = otherWave(trig);
+    const oscillation = combine(trig.name === 'sin' ? '-' : '+',
+      combine('*', rate, trig), combine('*', frequency, companion));
+    const normSquared = combine('+', combine('^', rate, twoVal), combine('^', frequency, twoVal));
+    const scale = factors.filter(value => !dependent.includes(value))
+      .reduce((acc, value) => combine('*', acc, value), oneVal);
+    return simplifySymbolic(combine('*', combine('/', scale, normSquared), combine('*', exponential, oscillation)));
+  }
+
   function anti(node) {
     if (!containsSymbol(node, varName)) return combine('*', node, x);
     if (node.type === 'symbol' && node.name === varName) {
@@ -226,6 +427,14 @@ export function antiderivative(expr, varName, settings = {}) {
         if (!containsSymbol(right, varName)) {
           const al = anti(left);
           return al ? simplifySymbolic(combine('*', right, al)) : null;
+        }
+        const productFactors = factorize(node);
+        const waveIndex = productFactors.findIndex(factor => circularWave(factor) && containsSymbol(factor, varName));
+        if (waveIndex >= 0) {
+          const [wave] = productFactors.splice(waveIndex, 1);
+          const weight = productFactors.reduce((acc, factor) => combine('*', acc, factor), oneVal);
+          const integrated = radicalTrigIntegral(wave, weight) ?? exponentialTrigProduct(wave, productFactors);
+          if (integrated) return integrated;
         }
         // Check x^k * x^m -> x^(k+m)
         const extractPow = n => {
@@ -354,6 +563,10 @@ export function antiderivative(expr, varName, settings = {}) {
       }
     }
     if (node.type === 'function' && node.args.length === 1) {
+      if (circularWave(node)) {
+        const integrated = radicalTrigIntegral(node, oneVal);
+        if (integrated) return integrated;
+      }
       const arg = node.args[0];
       const lin = matchLinear(arg, varName);
       if (!lin || zero(lin.a)) return null;
@@ -419,25 +632,50 @@ function gk15(fn, a, b) {
   return { result, err };
 }
 
-export function numericalSlope(fn, point) {
-  const h = Math.pow(Number.EPSILON, 1 / 3) * Math.max(1, Math.abs(point));
-  const [a, b, c, d, e] = [-2, -1, 0, 1, 2].map(step => fn(point + step * h));
-  const left = (4 * (c - b) - (c - a)) / (2 * h);
-  const right = (4 * (d - c) - (e - c)) / (2 * h);
-  if (![left, right].every(Number.isFinite) || Math.abs(left - right) > 1e-5 * Math.max(1, Math.abs(left), Math.abs(right))) {
-    throw new RangeError('No finite derivative at this point.');
+export function numericalSlope(fn, x) {
+  const center = fn(x);
+  if (!Number.isFinite(center)) throw new RangeError('No finite derivative at this point.');
+  let step = Math.max(1e-3, 4096 * Number.EPSILON * Math.abs(x));
+  let previous, stable = 0;
+  for (let i = 0; i < 26; i++, step /= 4) {
+    const positions = [x - 2 * step, x - step, x + step, x + 2 * step];
+    const [a, b, d, e] = positions;
+    if (!(a < b && b < x && x < d && d < e)) break;
+    const [ya, yb, yd, ye] = positions.map(point => fn(point));
+    const limits = indices => {
+      const [near, far, yNear, yFar] = indices;
+      const first = (yNear - center) / (near - x), second = (yFar - center) / (far - x);
+      return first + (first - second) * ((near - x) / (far - near));
+    };
+    const left = limits([b, a, yb, ya]), right = limits([d, e, yd, ye]);
+    const roundoff = (32 * Number.EPSILON / step) * Math.max(Math.abs(center), Math.abs(ya), Math.abs(yb), Math.abs(yd), Math.abs(ye));
+    if (![left, right].every(Number.isFinite) ||
+        Math.abs(left - right) > 1e-6 * Math.max(Math.abs(left), Math.abs(right)) + roundoff) {
+      previous = undefined;
+      stable = 0;
+      continue;
+    }
+    const near = (yd / 2 - yb / 2) / (d / 2 - b / 2);
+    const far = (ye / 2 - ya / 2) / (e / 2 - a / 2);
+    const ratio = ((d - b) / (e - a)) ** 2;
+    const candidate = near + (near - far) * ratio / (1 - ratio);
+    if (!Number.isFinite(candidate)) continue;
+    const tolerance = 1e-7 * Math.max(1e-12, Math.abs(candidate), Math.abs(previous ?? 0)) + roundoff;
+    stable = previous !== undefined && Math.abs(candidate - previous) <= tolerance ? stable + 1 : 0;
+    if (stable >= 2) return candidate;
+    previous = candidate;
   }
-  const centered = (8 * (d - b) - (e - a)) / (12 * h);
-  return Number.isFinite(centered) ? centered : left / 2 + right / 2;
+  throw new RangeError('No finite derivative at this point.');
 }
 
-export function numericalIntegrate(fn, lower, upper, tol = 1e-8, maxDepth = 16) {
+
+export function numericalIntegrate(fn, lower, upper, tol = 1e-8, maxDepth = 16, smoothEndpoints = true) {
   if (Number.isNaN(lower) || Number.isNaN(upper) || !Number.isFinite(tol) || tol <= 0) {
     throw new RangeError('Use valid integral bounds and a positive tolerance.');
   }
   if (lower === upper) return { value: 0, warning: false };
   if (lower > upper) {
-    const rev = numericalIntegrate(fn, upper, lower, tol, maxDepth);
+    const rev = numericalIntegrate(fn, upper, lower, tol, maxDepth, smoothEndpoints);
     return { value: -rev.value, warning: rev.warning };
   }
   // Transform improper integrals onto [-1, 1] or [0, 1]
@@ -487,7 +725,19 @@ export function numericalIntegrate(fn, lower, upper, tol = 1e-8, maxDepth = 16) 
     }
   }
   if (!Number.isFinite(total)) throw new RangeError('Integral diverges or exceeds numeric range.');
-  return { value: total, warning: warning || totalErr > 1e-4 * Math.max(1, Math.abs(total)) };
+  warning ||= totalErr > 1e-4 * Math.max(1, Math.abs(total));
+  const width = upper - lower;
+  if (warning && smoothEndpoints && Number.isFinite(width)) {
+    // A zero Jacobian at both endpoints smooths integrable root cusps.
+    const retry = numericalIntegrate(t => {
+      const offset = t <= 0.5 ? t : 1 - t;
+      const displacement = width * offset * offset * (3 - 2 * offset);
+      const x = t <= 0.5 ? lower + displacement : upper - displacement;
+      return fn(x) * (6 * width * t * (1 - t));
+    }, 0, 1, tol, maxDepth, false);
+    if (!retry.warning) return retry;
+  }
+  return { value: total, warning };
 }
 
 export function limitExpr(expr, varName, point, dir = 0, evalFn, settings = {}) {
@@ -543,9 +793,74 @@ export function limitExpr(expr, varName, point, dir = 0, evalFn, settings = {}) 
     return { type: 'function', name: 'limit', args: [expr, symbol(varName), point] };
   }
 
+  // Select branches throughout the expression tree before substituting.
+  const numericPoint = numeric(point) ? point : evalFn(point);
+  if (numeric(numericPoint)) {
+    const a = selectPiecewise(expr, varName, numericPoint, -1), b = selectPiecewise(expr, varName, numericPoint, 1);
+    if (a !== expr || b !== expr) {
+      const evaluateConstant = branch => {
+        try { return substituteValue(branch, varName, point); }
+        catch (error) { if (error instanceof RangeError) return undefValue(); throw error; }
+      };
+      const from = (branch, side) => branch ? (containsSymbol(branch, varName)
+        ? limitExpr(branch, varName, point, side, evalFn, settings)
+        : evaluateConstant(branch))
+        : { type: 'function', name: 'limit', args: [expr, symbol(varName), point, exact(BigInt(side))] };
+      if (dir) return dir < 0 ? from(a, -1) : from(b, 1);
+      if (!a || !b) return { type: 'function', name: 'limit', args: [expr, symbol(varName), point] };
+      const left = from(a, -1), right = from(b, 1);
+      if (numeric(left) && numeric(right) && combine('=', left, right).value) return left;
+      if (isInfinity(left) && isInfinity(right) && infinitySign(left) === infinitySign(right)) return left;
+      if (left.type !== 'undef' && JSON.stringify(left) === JSON.stringify(right)) return left;
+      return undefValue();
+    }
+  }
+
   // Finite point
   const direct = evalAt(point);
   if (direct && direct.type !== 'undef') return direct;
+
+  if (dir && settings.complex !== 'rectangular') {
+    const valueAtPoint = term => {
+      try { return evalFn(substituteValue(term, varName, point)); }
+      catch { return null; }
+    };
+    const logDivergence = term => {
+      if (term.type === 'operation' && ['+', '-'].includes(term.op)) {
+        const left = valueAtPoint(term.left), right = valueAtPoint(term.right);
+        if (numeric(left)) return (term.op === '-' ? -1 : 1) * logDivergence(term.right);
+        if (numeric(right)) return logDivergence(term.left);
+      }
+      if (term.type !== 'function' || !['ln', 'log'].includes(term.name)) return 0;
+      const [argument, base] = term.args;
+      const argumentAt = valueAtPoint(argument);
+      if (!numeric(argumentAt) || !zero(argumentAt)) return 0;
+      const slope = valueAtPoint(diffExpr(argument, varName, 1, settings));
+      if (!numeric(slope) || real(slope) * dir <= 0) return 0;
+      if (!base) return -1;
+      const baseAt = valueAtPoint(base);
+      if (!numeric(baseAt) || real(baseAt) <= 0 || real(baseAt) === 1) return 0;
+      return real(baseAt) > 1 ? -1 : 1;
+    };
+    const sign = logDivergence(expr);
+    if (sign) return sign > 0 ? constant('infinity') : operation('*', minusOne, constant('infinity'));
+  }
+
+  if (numeric(numericPoint) && expr.type === 'operation' && ['+', '-'].includes(expr.op)) {
+    const at = term => {
+      try { return evalFn(substituteValue(term, varName, point)); }
+      catch (error) { if (error instanceof RangeError) return undefValue(); throw error; }
+    };
+    const left = at(expr.left), right = at(expr.right);
+    if (numeric(left) && !numeric(right)) {
+      const divergent = limitExpr(expr.right, varName, point, dir, evalFn, settings);
+      if (isInfinity(divergent)) return combine(expr.op, left, divergent);
+    }
+    if (!numeric(left) && numeric(right)) {
+      const divergent = limitExpr(expr.left, varName, point, dir, evalFn, settings);
+      if (isInfinity(divergent)) return combine(expr.op, divergent, right);
+    }
+  }
 
   // Indeterminate 0/0: try L'Hopital on rational / differentiable quotients
   let cur = expr;
@@ -555,13 +870,29 @@ export function limitExpr(expr, varName, point, dir = 0, evalFn, settings = {}) 
       const rAt = (() => { try { return evalFn(substituteValue(cur.right, varName, point)); } catch { return null; } })();
       if (lAt && rAt && zero(rAt)) {
         if (!zero(lAt) && numeric(lAt)) {
-          // Nonzero / 0 -> check directional signs
-          if (dir === 0) return undefValue();
-          const p = real(point);
+          // Nonzero / 0 -> check directional signs.
+          if (!numeric(numericPoint)) return undefValue();
+          const p = real(numericPoint);
           const eps = 1e-6 * Math.max(1, Math.abs(p));
-          const probe = evalAt(approximate(p + (dir > 0 ? eps : -eps)));
-          if (probe && numeric(probe)) {
-            return real(probe) > 0 ? constant('infinity') : operation('*', minusOne, constant('infinity'));
+          let derivative = cur.right, poleOrder = 0, coefficient;
+          for (let k = 1; k <= 6; k++) {
+            derivative = diffExpr(derivative, varName, 1, settings);
+            try { coefficient = evalFn(substituteValue(derivative, varName, point)); }
+            catch { break; }
+            if (!numeric(coefficient)) break;
+            if (!zero(coefficient)) { poleOrder = k; break; }
+          }
+          const signFrom = side => {
+            if (poleOrder) return Math.sign(real(lAt)) * Math.sign(real(coefficient)) * side ** poleOrder;
+            const signs = [eps, eps / 16, eps / 256].map(h => {
+              const probe = evalAt(approximate(p + side * h));
+              return numeric(probe) ? Math.sign(real(probe)) : 0;
+            });
+            return signs[1] === signs[2] ? signs[2] : 0;
+          };
+          const sign = dir ? signFrom(Math.sign(dir)) : signFrom(-1);
+          if (sign && (dir || sign === signFrom(1))) {
+            return sign > 0 ? constant('infinity') : operation('*', minusOne, constant('infinity'));
           }
           return undefValue();
         }
@@ -578,8 +909,8 @@ export function limitExpr(expr, varName, point, dir = 0, evalFn, settings = {}) 
   }
 
   // Numerical directional probe fallback
-  if (numeric(point)) {
-    const p = real(point);
+  if (numeric(numericPoint)) {
+    const p = real(numericPoint);
     const sideLimit = s => {
       const hs = [1e-4, 1e-6, 1e-8];
       const vals = hs.map(h => {
@@ -700,7 +1031,7 @@ export function dominantTermExpr(expr, varName, point = zeroVal, evalFn, setting
 
 export function tangentOrNormal(isNormal, expr, varName, point, evalFn, settings = {}) {
   const f0 = evalFn(substituteValue(expr, varName, point));
-  const df = diffExpr(expr, varName, 1, settings);
+  const df = diffExpr(expr, varName, 1, settings, evalFn);
   const slope = evalFn(substituteValue(df, varName, point));
   const x = symbol(varName);
   if (isNormal) {
@@ -765,6 +1096,14 @@ export function numericalExtrema(findMax, fn, lower = -Infinity, upper = Infinit
     if (ys[i] <= ys[i - 1] && ys[i] <= ys[i + 1]) {
       const cand = golden(grid[i - 1], grid[i + 1]);
       if (cand.y < bestY) { bestY = cand.y; bestX = cand.x; }
+    }
+  }
+  // A turning point can lie between an endpoint and the first interior sample
+  // even when the endpoint wins the coarse scan.
+  for (const [edge, inner] of [[0, 1], [grid.length - 1, grid.length - 2]]) {
+    if (ys[edge] < ys[inner]) {
+      const cand = golden(Math.min(grid[edge], grid[inner]), Math.max(grid[edge], grid[inner]));
+      if (cand.y < bestY) { bestX = cand.x; bestY = cand.y; }
     }
   }
   if (!Number.isFinite(bestY)) throw new RangeError('No finite extremum found.');

@@ -1,0 +1,80 @@
+const numeric = (source, expected) => ({ source, expected, approximate: true });
+const exact = (source, expected) => ({ source, expected });
+const q = (question, topic, checks = [], notes) => ({ year: 2025, question, topic, checks, notes });
+const density = '(x-29)*(59-x)^3/1215000';
+const travel = 'define p(k)=integral(' + density + ',x,k,59):';
+const growth = 'define h(x)=x/2+7-2^(18/7)*2^(3*x/14):';
+const tangent = 'define g(x)=sin(x)+1:';
+const newton = 'define n(x)=x-(sin(x)+1)/cos(x):';
+const firstIterate = 2*Math.PI/3+2+Math.sqrt(3);
+export default [
+  q('A1', 'Cosine range', [numeric('9-3*cos(0)', 6), numeric('9-3*cos(pi)', 12)]),
+  q('A2', 'Tangent asymptote spacing', [exact('solve(cos(pi*(x+1/2))=0,x)|-2≤x≤2', 'x=-2 or x=-1 or x=0 or x=1 or x=2')], 'Use the zeros of the cosine denominator.'),
+  q('A3', 'Graph reflection and vertical translation', [], 'Diagram interpretation. No function rule supplied.'),
+  q('A4', 'Parameter-dependent inconsistent system', [exact('solve(k*(2*k+1)-6=0,k)', 'k=-2 or k=3/2'), exact('solve(system(-2x+3y=4,2x-3y=10),{x,y})','false'), exact('solve(system(3x+6y=9/2,2x+4y=3),{x,y})','x=3/2-2*y')], 'Find the singular parameter values and check consistency separately.'),
+  q('A5', 'Invertibility of a finite relation', [], 'Check that the input and output coordinates are each distinct.'),
+  q('A6', 'Trapezium rule overestimate', [numeric('(1+2*(1+(1/2)^3)+2)/4-integral(x^3+1,x,0,1)', 1/16)]),
+  q('A7', 'Iteration trace', [exact('seq(17-5*k,k,1,3)', '{12, 7, 2}')], 'The loop stopping condition must be read from the pseudocode.'),
+  q('A8', 'Sample size from a proportion interval', [numeric('round((invNorm(0.975)*sqrt(0.4*0.6)/0.152)^2,0)', 40)]),
+  q('A9', 'Conditional probability with parameters', [exact('(3/5)/(3/5+8/5)', '3/11')], 'The answer requires constructing the symbolic ratio; numeric weighting checks only a representative case.'),
+  q('A10', 'Inequality in a sine composition', [exact('solve(2*u^2+u-1>0 and -1≤u and u≤1,u)', 'u>1/2 and u≤1')], 'Use u = sin(x) and intersect with its range.'),
+  q('A11', 'Largest rate from a graph', [numeric('(39.4-35)/(28-14)', 4.4/14)], 'Read endpoints and compare the secant slopes.'),
+  q('A12', 'Normal parameters from two probabilities', [numeric('define s=20/(invNorm(0.675)-invNorm(0.086)):200-s*invNorm(0.675)', 195.01241776255878), numeric('20/(invNorm(0.675)-invNorm(0.086))', 10.991621482552274)]),
+  q('A13', 'Composition of two sketched graphs', [], 'Diagram interpretation. No function rules supplied.'),
+  q('A14', 'Normalization of a piecewise density', [numeric('1/(integral(sin(x),x,0,pi/4)+integral(cos(x),x,pi/4,pi/2))', 1/(2-Math.SQRT2))], 'Integrate the two branches separately.'),
+  q('A15', 'Coordinate mapping', [exact('{(1+3)/2,1-3}', '{2, -2}')]),
+  q('A16', 'Sign of a logarithmic derivative', [exact('d(a*ln(b*x),x)', 'a*(b/(b*x))')], 'Use bx > 0 when reasoning about the derivative sign.'),
+  q('A17', 'Signed area from a sketch', [exact('integral((x-1)*(x-3),x,2,3)', '-2/3')], 'A representative polynomial verifies the sign from the diagram.'),
+  q('A18', 'Weighted means of two PMFs', [exact('{sum({1,2,3,4}*{1/10,2/10,3/10,4/10}),sum({1,2,3,4,5}*{1/5,1/5,1/5,1/5,1/5})}', '{3, 3}')]),
+  q('A19', 'Distance from curve to parallel line', [exact('solve(d(ln(x-1)-x,x)=0,x)', 'x=2'), numeric('abs(ln(2-1)-2)/sqrt(2)', Math.SQRT2)], 'Project onto the normal to the line and use the common slope.'),
+  q('A20', 'Exponential transformations', [exact('2*2^(2*(3-1))=2^(2*3+2)', 'false')], 'A counterexample distinguishes the incorrect transformation.'),
+  q('B1a', 'Stationary points of a quartic', [exact('solve(d(4*x^3-3*x^4,x)=0,x)', 'x=0 or x=1'), exact('define g(x)=4*x^3-3*x^4:{g(0),g(1)}','{0, 1}')]),
+  q('B1b', 'Intercepts for a labelled quartic sketch', [exact('zeros(4*x^3-3*x^4,x)', '{0, 4/3}')], 'Sketch and classification remain student work.'),
+  q('B1c', 'Gradient sign table', [exact('define q(x)=12*x^2*(1-x):{q(-1/2),q(0),q(1/2)}','{9/2, 0, 3/2}')]),
+  q('B1d', 'Average function value', [exact('integral(4*x^3-3*x^4,x,0,2)/2', '-8/5')]),
+  q('B1e', 'Transform stationary points', [exact('define h(x)=4*((1-x)/2)^3-3*((1-x)/2)^4:{h(1),h(-1)}','{0, 1}')], 'The sequence must be described separately.'),
+  q('B1f', 'Binomial expression as a polynomial', [exact('expand(nCr(4,3)*p^3*(1-p)+p^4,p)', '-3*p^4+4*p^3')], 'Checks the algebra after setting up the two probabilities.'),
+  q('B2a', 'Fit an exponential from two intersections', [numeric('2^(18/7)*exp(-12*(3/14)*ln(2))',1),numeric('2^(18/7)*exp(2*(3/14)*ln(2))',8)], 'The symbolic elimination of both nonlinear parameters is a manual step.'),
+  q('B2b', 'Change exponential base', [numeric('ln(8)/((2+12)*ln(2))',3/14)]),
+  q('B2c', 'Area between line and exponential', [numeric(growth+'integral(h(x),x,-12,2)',15.871961997627189)]),
+  q('B2di', 'Differentiate an exponential difference', [numeric(growth+'d(h(x),x)|x=0',0.5-2**(18/7)*3*Math.log(2)/14)]),
+  q('B2dii', 'Maximum separation', [numeric(growth+'h(nfMax(h(x),x,-12,2))',1.7197487579155575)]),
+  q('B2e', 'Inverse intersection by swapping coordinates', [exact('{2*(1-7),2*(8-7)}','{-12, 2}')], 'Uses known intersections and exchanges coordinates.'),
+  q('B2fi', 'Inconsistent antiderivative constraints', [exact('integral(x/2+7,x,-12,2)=8-1','false')], 'The fundamental theorem supplies the contradiction.'),
+  q('B2fii', 'Vertical dilation and integration constant', [exact('linSolve(system(-48*m+v=1,15*m+v=8),{m,v})','{1/9, 19/3}'), exact('(19/3)/(1/9)','57')], 'May require solving first for m and the product mc.'),
+  q('B3ai', 'Mean of a polynomial density', [exact('integral(x*'+density+',x,29,59)', '39')]),
+  q('B3aii', 'Exact standard deviation from moments', [numeric('sqrt(integral((x-39)^2*'+density+',x,29,59))', Math.sqrt(200/7))]),
+  q('B3bi', 'Upper probability from a density', [numeric('integral('+density+',x,47,59)',0.08704)]),
+  q('B3bii', 'At least one event in five trials', [numeric('1-binomCdf(5,0.08704,0)',0.3657525206835167)]),
+  q('B3biii', 'Binomial sample-proportion interval', [numeric('binomCdf(5,0.08704,2,3)',10*0.08704**2*(1-0.08704)**3+10*0.08704**3*(1-0.08704)**2)]),
+  q('B3biv', 'Integer threshold in a rounded probability', [numeric(travel+'round(1-(1-p(49))^5,1)',0.2),numeric(travel+'round(1-(1-p(48))^5,1)',0.3),numeric(travel+'round(1-(1-p(50))^5,1)',0.1)]),
+  q('B3ci', 'Normal lower probability', [numeric('round(normCdf(-∞,3.5,2.5,0.6),2)',0.95)]),
+  q('B3cii', 'Normal standard deviation from a tail', [numeric('round((3.5-2.5)/invNorm(0.98),2)',0.49)]),
+  q('B3d', 'Independent unequal-probability events', [numeric('0.8*0.7*0.9',0.504),numeric('0.2*0.7*0.9+0.8*0.3*0.9+0.8*0.7*0.1',0.398),numeric('0.2*0.3*0.9+0.2*0.7*0.1+0.8*0.3*0.1',0.092),numeric('0.2*0.3*0.1',0.006)]),
+  q('B4a', 'Exact trigonometric value', [exact('sin(2*pi/3)+1','sqrt(3)/2+1')]),
+  q('B4b', 'All sine roots in a restricted interval', [exact('solve(sin(x)+1=3/2,x)|0≤x≤5*pi/2','x=(1/6)*pi or x=(5/6)*pi or x=(13/6)*pi')]),
+  q('B4c', 'Period and endpoint restriction', [exact('5*pi/2-2*pi','(1/2)*pi')], 'Identify the period separately.'),
+  q('B4d', 'Equation of a tangent', [numeric(tangent+'tangentLine(g(x),x,2*pi/3)|x=0',1+Math.sqrt(3)/2+Math.PI/3)]),
+  q('B4ei', 'Two Newton iterations', [numeric('define n(x)=x-(sin(x)+1)/cos(x):round(n(n(2*pi/3)),1)',5.2)]),
+  q('B4eii', 'Tangent at the first Newton iterate', [
+    numeric(tangent+newton+'d(g(x),x)|x=n(2*pi/3)', Math.cos(firstIterate)),
+    numeric(tangent+newton+'tangentLine(g(x),x,n(2*pi/3))|x=0', Math.sin(firstIterate)+1-firstIterate*Math.cos(firstIterate)),
+  ], 'The calculation gives the line to plot on the supplied axes.'),
+  q('B4fi', 'Tangent with symbolic contact point', [exact(tangent+'tangentLine(g(x),x,p)', 'cos(p)*(x-p)+sin(p)+1')], 'A written derivation accompanies the symbolic calculation.'),
+  q('B4fii', 'Extrema of the tangent intercept', [
+    exact('define u(p)=sin(p)+1-p*cos(p):solve(d(u(p),p)=0,p)|0<p<5*pi/2','p=pi or p=2*pi'),
+    numeric('define u(p)=sin(p)+1-p*cos(p):u(pi)',1+Math.PI),
+    numeric('define u(p)=sin(p)+1-p*cos(p):u(2*pi)',1-2*Math.PI),
+    exact('define u(p)=sin(p)+1-p*cos(p):{limit(u(p),p,0,1),limit(u(p),p,5*pi/2,-1)}','{1, 2}'),
+  ], 'Compare the two attained stationary values and the limiting values at the interval endpoints.'),
+  q('B4fiii', 'Tangent with a prescribed intercept', [numeric('round(nSolve(cos(p)*(3*pi/2-p)+sin(p)+1=0,p,2,3),2)',2.38),numeric('round(nSolve(cos(p)*(3*pi/2-p)+sin(p)+1=0,p,7,7.5),2)',7.04)], 'The horizontal tangent at 3π/2 must be excluded and the intervals justified.'),
+  q('B4gi', 'Recover polynomial coefficients at the origin', [
+    exact('define q(x)=a*x^3+b*x^2+c*x+d:{q(0),d(q(x),x)|x=0}', '{d, c}'),
+    exact(tangent+'{g(0),d(g(x),x)|x=0}', '{1, 1}'),
+  ], 'Equate the value and slope with those of the sine curve.'),
+  q('B4gii', 'Cubic contact constraints and bounded area', [numeric(
+    'linSolve(system(a+b+1=0,3*a+2*b+1=1),{a,b})→fit:nInt(abs(fit[1]*x^3/(2*pi)^2+fit[2]*x^2/(2*pi)+x-sin(x)),x,0,2*pi)',
+    4-Math.PI**2/4,
+  )], 'Normalize the two contact equations with a and b representing the scaled cubic and quadratic coefficients. Read both coefficients from the returned list.'),
+  q('B4giii', 'Quadratic and sine tangent contact', [numeric('(-1/pi)*pi^2+pi-sin(pi)',0),numeric('2*(-1/pi)*pi+1-cos(pi)',0)], 'These verify the candidate. Proving there are no other points requires a sign argument.'),
+];

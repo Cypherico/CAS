@@ -33,6 +33,10 @@ export function arithmetic(op, left, right) {
   if (left.type === 'approximate' || right.type === 'approximate') {
     const a = real(left), b = real(right);
     if ((op === '/' && b === 0) || (op === '^' && a === 0 && b === 0)) throw new RangeError('Undefined operation.');
+    if (op === '^' && a < 0 && right.type === 'exact' && BigInt(right.d) % 2n !== 0n) {
+      const magnitude = (-a) ** b;
+      return approximate(BigInt(right.n) % 2n === 0n ? magnitude : -magnitude);
+    }
     return approximate(({ '+': () => a + b, '-': () => a - b, '*': () => a * b, '/': () => a / b, '^': () => a ** b })[op]());
   }
   const a = BigInt(left.n), b = BigInt(left.d), c = BigInt(right.n), d = BigInt(right.d);

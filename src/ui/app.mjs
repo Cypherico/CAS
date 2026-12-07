@@ -5,7 +5,7 @@ import { createPythonWorkspace } from '../python/python-workspace.mjs';
 import { catalog, systemVariableError } from '../core/engine.mjs';
 import { controls } from '../core/controls.mjs';
 import { createSession, pageOf, problemOf, reduce } from '../core/session.mjs';
-import { decodeDocument, encodeDocument, newDocument } from '../core/documents.mjs';
+import { decodeDocument, decodeRecovery, encodeDocument, encodeRecovery, newDocument, storageKey } from '../core/documents.mjs';
 import { format } from '../core/values.mjs';
 import { mathDisplay } from './math-display.mjs';
 import { calculatorMenu, documentMenu, insertMenu, trigMenu, inequalityMenu, templateMenu, symbolMenu, graphMenu, graphAnalysis, distributionFields, sheetMenu } from './menus.mjs';
@@ -21,6 +21,7 @@ const $ = id => document.getElementById(id);
 const entry = $('entry'), history = $('history'), mirror = $('entry-mirror');
 const distributionDialog = $('distribution-dialog');
 const systemDialog = $('system-dialog');
+const limitDialog = $('limit-dialog'), limitForm = $('limit-form');
 const sheet = createSheet($('sheet-page'), value => dispatch({ type: 'sheet', sheet: value }),
   axes => replaceContext('addPage', { data: axes }));
 const dataPage = createDataWorkspace($('data-page'), data => dispatch({ type: 'data', data }));
@@ -108,21 +109,71 @@ if (native) {
   nativeReady = true;
   native.updateMenus({});
 }
-let state = createSession();
-let worker, timer, sequence = 0;
-let visibleHistory, visibleDigits, shownTabs;
+let recoveryRevision = null, recoveryMessage = '', recoveryTimer, pendingRecovery;
+const recovered = native ? {} : loadRecovery();
+let state = { ...createSession(recovered.document), ...recovered };
+state.input = calculatorSpelling(state.input);
+let worker, timer, progressTimer, showCalculationProgress = false, sequence = 0;
+let visibleHistory, visibleDigits, visibleBindings, shownTabs;
+let workspacePageId = 0;
 let paletteMode = 'catalog';
 let menuName = '';
 let menuStack = [];
 let reviewingSpelling = false;
 const editUndo = [], editRedo = [];
 
+function loadRecovery() {
+  try {
+    recoveryRevision = localStorage.getItem(storageKey);
+    return recoveryRevision === null ? {} : decodeRecovery(recoveryRevision);
+  } catch {
+    recoveryMessage = 'Could not recover the browser document. Open a saved file to restore it.';
+    return {};
+  }
+}
+
+function flushRecovery() {
+  clearTimeout(recoveryTimer);
+  if (!pendingRecovery) return;
+  const snapshot = pendingRecovery;
+  pendingRecovery = null;
+  try {
+    if (localStorage.getItem(storageKey) !== recoveryRevision) {
+      recoveryMessage = 'Another tab saved a browser document. Save a file to keep this tab’s work.';
+    } else {
+      const saved = encodeRecovery(snapshot);
+      if (saved !== recoveryRevision) localStorage.setItem(storageKey, saved);
+      recoveryRevision = saved;
+      recoveryMessage = '';
+    }
+  } catch {
+    recoveryMessage = 'Could not save in this browser. Save a document file to keep your work.';
+  }
+  renderMessage();
+}
+
+function scheduleRecovery(previous) {
+  if (native || (previous.document === state.document &&
+      (state.inScratch || ['problem', 'page', 'input', 'start', 'end'].every(key => previous[key] === state[key])))) return;
+  pendingRecovery = state.inScratch ? { ...state, input: '', start: 0, end: 0 } : state;
+  clearTimeout(recoveryTimer);
+  recoveryTimer = setTimeout(flushRecovery, 350);
+}
+
 function dispatch(action) {
   const previous = state;
   state = reduce(state, action);
+  if (!action.composing && previous.input !== state.input) {
+    // The native input supplies caret and selection geometry for the mirror.
+    // Canonical command names use the same source offsets in both layers.
+    const input = calculatorSpelling(state.input);
+    if (input !== state.input) state = { ...state, input };
+  }
+  const switchedPage = ['document', 'addPage', 'addProblem', 'scratch', 'page'].includes(action.type) ||
+    action.type === 'closePage' && pageOf(previous) !== pageOf(state);
+  if (switchedPage && (action.type === 'document' || pageOf(previous) !== pageOf(state))) workspacePageId++;
   if (action.type === 'start' || previous.input !== state.input) reviewingSpelling = Boolean(action.spellingReview);
-  if (['document', 'addPage', 'addProblem', 'scratch', 'page'].includes(action.type) ||
-      (action.type === 'resolve' && previous.input !== state.input)) {
+  if (switchedPage || (action.type === 'resolve' && previous.input !== state.input)) {
     reviewingSpelling = false;
     editUndo.length = editRedo.length = 0;
   } else if (!action.fromUndo && previous.input !== state.input &&
@@ -131,6 +182,7 @@ function dispatch(action) {
     if (editUndo.length > 100) editUndo.shift();
     editRedo.length = 0;
   }
+  scheduleRecovery(previous);
   render();
   if (native) native.updateMenus({ graph: pageOf(state).graph, sheet: pageOf(state).sheet, data: pageOf(state).data, python: pageOf(state).python });
 }
@@ -156,8 +208,20 @@ function focusEntry() {
 }
 
 function drawHistory(rows, digits, variables) {
-  history.replaceChildren();
-  for (const [index, row] of rows.entries()) {
+  const bindings = Object.keys(variables).sort().join('\0');
+  const reusable = visibleHistory && visibleDigits === digits && visibleBindings === bindings;
+  const appended = reusable && rows.length === visibleHistory.length + 1 &&
+    visibleHistory.every((row, index) => row === rows[index]);
+  const shifted = reusable && rows.length === visibleHistory.length && rows.length === 200 &&
+    rows.slice(0, -1).every((row, index) => row === visibleHistory[index + 1]);
+  if (shifted) {
+    history.firstElementChild.remove();
+    [...history.querySelectorAll('[data-pick]')].forEach((button, index) => { button.dataset.pick = index; });
+  } else if (!appended) history.replaceChildren();
+  const start = appended || shifted ? rows.length - 1 : 0;
+  const fragment = document.createDocumentFragment();
+  for (let index = start; index < rows.length; index++) {
+    const row = rows[index];
     const line = document.createElement('div');
     line.className = 'calculation';
     for (const [side, value] of [row.source, format(row.result, digits)].entries()) {
@@ -178,12 +242,14 @@ function drawHistory(rows, digits, variables) {
             symbol.textContent = token.display;
             button.append(symbol);
           }
-        } else button.textContent = side ? value : calculatorDisplay(value);
+        } else button.textContent = calculatorDisplay(value);
       }
       line.append(button);
     }
-    history.append(line);
+    fragment.append(line);
   }
+  history.append(fragment);
+  visibleBindings = bindings;
   history.scrollTop = history.scrollHeight;
 }
 
@@ -210,6 +276,7 @@ function drawTemplatePreview(variables) {
   rootOfEntry.classList.toggle('structured-entry', structured);
   templatePreview.hidden = !structured;
   if (structured) paintMathEntry(templatePreview, entry, variables);
+  else if (templatePreview.firstChild) templatePreview.replaceChildren();
 }
 
 function moveSpatial(key) {
@@ -303,12 +370,23 @@ function drawTabs() {
   tabs.replaceChildren();
   for (const [problem, item] of state.document.problems.entries()) {
     for (const [page, content] of item.pages.entries()) {
+      const tab = document.createElement('div');
+      tab.className = 'page-tab';
       const button = document.createElement('button');
+      button.type = 'button';
       button.dataset.page = problem + ',' + page;
       button.textContent = (problem + 1) + '.' + (page + 1) + ' ' + pageTitle(content);
       const selected = !state.inScratch && problem === state.problem && page === state.page;
       button.setAttribute('aria-pressed', String(selected));
-      tabs.append(button);
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'close-page';
+      close.dataset.closePage = button.dataset.page;
+      close.textContent = '×';
+      close.setAttribute('aria-label', 'Close page ' + button.textContent);
+      close.title = 'Close page';
+      tab.append(button, close);
+      tabs.append(tab);
     }
   }
   if (state.inScratch) {
@@ -320,6 +398,11 @@ function drawTabs() {
   }
 }
 
+function renderMessage() {
+  $('message').textContent = reviewingSpelling ? spellingReviewMessage
+    : state.error || (state.pending ? (showCalculationProgress ? 'Calculating… Esc cancels.' : '') : recoveryMessage || state.notice);
+}
+
 function render() {
   const page = pageOf(state), settings = state.document.settings;
   const calculator = !page.graph && !page.sheet && !page.data && !page.python;
@@ -329,8 +412,7 @@ function render() {
   $('calc-mode').textContent = { auto: 'Auto', exact: 'Exact', approximate: 'Approx' }[settings.mode];
   $('angle-mode').textContent = angle;
   $('settings-status').textContent = state.inScratch ? 'Scratchpad' : 'Problem ' + (state.problem + 1) + ' · Page ' + (state.page + 1);
-  $('message').textContent = reviewingSpelling ? spellingReviewMessage
-    : state.error || (state.pending ? 'Calculating… Esc cancels.' : state.notice);
+  renderMessage();
   $('undo-spelling').hidden = !reviewingSpelling;
   $('entry-form').hidden = history.hidden = !calculator;
   if (entry.value !== state.input) entry.value = state.input;
@@ -352,10 +434,10 @@ function render() {
       if (next) next.scrollIntoView({ block: 'nearest', container: 'nearest' });
     }
   }
-  graph.render(page.graph, variables, settings, state.problem + '.' + state.page);
+  graph.render(page.graph, variables, settings, workspacePageId);
   sheet.render(page.sheet, linked, settings, state.page);
   dataPage.render(page.data, variables, settings);
-  python.render(page.python, state.problem + '.' + state.page);
+  python.render(page.python, workspacePageId);
   const tabs = state.document.problems.map(item => item.pages.map(pageTitle).join('|')).join(',') +
     ';' + state.problem + '.' + state.page + ';' + state.inScratch;
   if (tabs !== shownTabs) {
@@ -365,16 +447,36 @@ function render() {
   for (const key of ['ctrl', 'shift']) $('key-' + key).setAttribute('aria-pressed', String(state.latch === key || $('key-' + key).classList.contains('keyboard-pressed')));
 }
 
+function clearCalculationTimers() {
+  clearTimeout(timer);
+  clearTimeout(progressTimer);
+  showCalculationProgress = false;
+}
+
 function stopWorker() {
   if (native && state.pending) post('cancel');
   worker?.terminate();
   worker = null;
-  clearTimeout(timer);
+  clearCalculationTimers();
+}
+
+function prepareWorker() {
+  if (worker) return worker;
+  const prepared = new Worker(new URL('./src/core/worker.mjs', document.baseURI), { type: 'module' });
+  worker = prepared;
+  prepared.onmessage = ({ data }) => receiveResult(data);
+  prepared.onerror = () => {
+    if (worker !== prepared) return;
+    const calculating = Boolean(state.pending);
+    stopWorker();
+    if (calculating) dispatch({ type: 'cancel', message: 'Calculation worker failed.' });
+  };
+  return prepared;
 }
 
 function receiveResult(data) {
   if (state.pending?.id !== data.id) return;
-  clearTimeout(timer);
+  clearCalculationTimers();
   dispatch({ type: 'resolve', response: data });
 }
 
@@ -392,7 +494,19 @@ function evaluate(forceApproximate = false) {
     focusEntry();
     return;
   }
-  const slot = state.input.replace(/∫\[□,□\]/g, '∫     ').indexOf('□');
+  const ignoredSlots = new Set();
+  function findOptionalSlots(start, end) {
+    for (const { kind, fields } of templateRegions(state.input, start, end)) {
+      if (kind === 'limit' && fields.length === 4 && state.input.slice(...fields[3]).trim() === '□') {
+        ignoredSlots.add(state.input.indexOf('□', fields[3][0]));
+      }
+      for (const [left, right] of fields) if (left < right) findOptionalSlots(left, right);
+    }
+  }
+  if (state.input.includes('□')) findOptionalSlots(0, state.input.length);
+  const required = state.input.replace(/∫\[□,□\]/g, '∫     ');
+  let slot = required.indexOf('□');
+  while (ignoredSlots.has(slot)) slot = required.indexOf('□', slot + 1);
   if (slot >= 0) {
     dispatch({ type: 'cancel', message: 'Fill each template field before calculating.' });
     dispatch({ type: 'selection', start: slot, end: slot + 1 });
@@ -406,15 +520,12 @@ function evaluate(forceApproximate = false) {
     dispatch({ type: 'start', pending });
     const request = { ...pending, ans: pageOf(state).ans, variables: linked.variables, settings: state.document.settings };
     if (native) post('calculate', { payload: JSON.stringify(request) });
-    else {
-      worker ??= new Worker(new URL('./src/core/worker.mjs', document.baseURI), { type: 'module' });
-      worker.onmessage = ({ data }) => receiveResult(data);
-      worker.onerror = () => {
-        stopWorker();
-        dispatch({ type: 'cancel', message: 'Calculation worker failed.' });
-      };
-      worker.postMessage(request);
-    }
+    else prepareWorker().postMessage(request);
+    progressTimer = setTimeout(() => {
+      if (state.pending?.id !== pending.id) return;
+      showCalculationProgress = true;
+      renderMessage();
+    }, 120);
     timer = setTimeout(() => {
       stopWorker();
       dispatch({ type: 'cancel', message: 'Calculation timed out.' });
@@ -490,7 +601,7 @@ function showPalette(mode) {
 }
 
 function replaceContext(type, fields = {}) {
-  stopWorker();
+  if (state.pending) stopWorker();
   dispatch({ type, ...fields });
   focusEntry();
 }
@@ -950,6 +1061,15 @@ function named(action) {
       }
       return;
     }
+    case 'limit-wizard': {
+      closeMenu();
+      limitForm.reset();
+      limitForm.elements.expression.value = state.input.slice(state.start, state.end).replaceAll('□', '');
+      limitForm.elements.variable.setCustomValidity('');
+      limitDialog.showModal();
+      limitForm.elements.expression.select();
+      return;
+    }
     case 'settings': {
       closeMenu();
       const form = $('settings-form');
@@ -1000,7 +1120,7 @@ function named(action) {
         root: ['root[□](' + content + ')', 5],
         'log-base': ['log[□](' + content + ')', 4],
         absolute: ['abs(' + content + ')', 4],
-        limit: ['limit[□,□](' + content + ')', 6],
+        limit: ['limit[□,□,□](' + content + ')', 6],
         exponential: ['e^(' + content + ')', content === '□' ? 3 : content.length + 4],
         'ten-power': ['10^(' + content + ')', content === '□' ? 4 : content.length + 5],
         derivative: ['d[□](' + content + ')', 2],
@@ -1081,7 +1201,15 @@ document.addEventListener('click', event => {
     if (menuName && !menuPanel.contains(event.target)) closeMenu();
     return;
   }
-  const { action, secondary, pick, page, command } = button.dataset;
+  const { action, secondary, pick, page, command, closePage } = button.dataset;
+  if (closePage) {
+    const [problem, index] = closePage.split(',').map(Number);
+    if (state.pending && !state.inScratch && problem === state.problem && index === state.page) stopWorker();
+    closeMenu();
+    dispatch({ type: 'closePage', problem, page: index });
+    focusEntry();
+    return;
+  }
   if (action) {
     const menuKey = { 'history:-1': 'ArrowUp', 'history:1': 'ArrowDown', 'move:-1': 'ArrowLeft', 'move:1': 'ArrowRight', enter: 'Enter', tab: 'Tab', delete: 'Backspace' };
     if (menuName && useMenuKey(menuKey[action] ?? action)) return;
@@ -1106,7 +1234,12 @@ document.addEventListener('click', event => {
   }
 });
 
-entry.addEventListener('input', () => dispatch({ type: 'input', input: entry.value, start: entry.selectionStart, end: entry.selectionEnd }));
+entry.addEventListener('input', event => dispatch({ type: 'input', input: entry.value,
+  start: entry.selectionStart, end: entry.selectionEnd, composing: event.isComposing }));
+entry.addEventListener('compositionend', () => {
+  const input = calculatorSpelling(entry.value);
+  if (entry.value !== input) dispatch({ type: 'input', input, start: entry.selectionStart, end: entry.selectionEnd });
+});
 entry.addEventListener('scroll', () => { mirror.scrollLeft = entry.scrollLeft; });
 function syncEntrySelection() {
   if (document.activeElement === entry && (state.start !== entry.selectionStart || state.end !== entry.selectionEnd)) {
@@ -1243,7 +1376,12 @@ function clearPhysicalKeys() {
   for (const key of ['ctrl', 'shift']) $('key-' + key).setAttribute('aria-pressed', String(state.latch === key));
 }
 window.addEventListener('blur', clearPhysicalKeys);
-document.addEventListener('visibilitychange', () => { if (document.hidden) clearPhysicalKeys(); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  clearPhysicalKeys();
+  flushRecovery();
+});
+window.addEventListener('pagehide', flushRecovery);
 document.querySelector('.paper').addEventListener('contextmenu', event => {
   event.preventDefault();
   named('calc-menu');
@@ -1261,6 +1399,45 @@ $('catalog-dialog').addEventListener('submit', event => {
   event.preventDefault();
   $('commands').querySelector('button')?.click();
 });
+function navigateWizardFields(event) {
+  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const field = event.target;
+  if (!field.matches('input[type="text"], input:not([type])')) return;
+  const previous = event.key === 'ArrowUp' || (event.key === 'ArrowLeft' && field.selectionEnd === 0);
+  const next = event.key === 'ArrowDown' || (event.key === 'ArrowRight' && field.selectionStart === field.value.length);
+  if (!previous && !next) return;
+  const fields = Array.from(event.currentTarget.querySelectorAll('input:not([type="hidden"]), select'))
+    .filter(input => !input.matches(':disabled, [readonly]') && input.getClientRects().length > 0);
+  const target = fields[fields.indexOf(field) + (previous ? -1 : 1)];
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+  if (target.matches('input[type="text"], input:not([type])')) target.select();
+}
+
+for (const form of [limitForm, $('system-form'), $('distribution-form')]) {
+  form.addEventListener('keydown', navigateWizardFields);
+}
+
+limitDialog.addEventListener('close', focusEntry);
+limitForm.elements.variable.addEventListener('input', event => event.target.setCustomValidity(''));
+limitForm.addEventListener('submit', event => {
+  if (event.submitter?.value === 'cancel') return;
+  event.preventDefault();
+  const fields = limitForm.elements;
+  const variable = fields.variable.value.trim().toLowerCase();
+  if (systemVariableError([variable], 1, 'solve')) {
+    fields.variable.setCustomValidity('Enter one calculator variable, such as x.');
+    fields.variable.reportValidity();
+    return;
+  }
+  const point = fields.point.value.trim();
+  const expression = fields.expression.value.trim();
+  const direction = fields.direction.value;
+  limitDialog.close();
+  insert('limit[' + variable + ',' + point + (direction ? ',' + direction : '') + '](' + expression + ')');
+});
+
 const systemForm = $('system-form');
 let previousEquationCount = 2;
 systemDialog.addEventListener('close', focusEntry);
@@ -1360,6 +1537,10 @@ $('open-file').addEventListener('change', async event => {
   } catch (error) { $('message').textContent = 'Could not open document. ' + error.message; }
 });
 
+if (!native) {
+  // Initialize the calculation engine while the workspace renders.
+  try { prepareWorker(); } catch { /* Retry when an expression is submitted. */ }
+}
 render();
 focusEntry();
 if (native) {
