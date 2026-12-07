@@ -5,6 +5,7 @@ import { createPythonWorkspace } from '../python/python-workspace.mjs';
 import { createNotesWorkspace } from './notes-workspace.mjs';
 import { createGeometryWorkspace } from './geometry-workspace.mjs';
 import { createWidgetWorkspace } from './widget-workspace.mjs';
+import { createProgramWorkspace } from './program-workspace.mjs';
 import { calculate, catalog, systemVariableError } from '../core/engine.mjs';
 import { controls } from '../core/controls.mjs';
 import { createSession, pageOf, problemOf, reduce } from '../core/session.mjs';
@@ -12,7 +13,7 @@ import { decodeDocument, decodeRecovery, encodeDocument, encodeRecovery, newDocu
 import { deleteSavedFile, listSavedFiles, loadSavedFile, renameSavedFile, saveSavedFile } from '../core/file-library.mjs';
 import { format } from '../core/values.mjs';
 import { mathDisplay } from './math-display.mjs';
-import { calculatorMenu, documentMenu, insertMenu, trigMenu, inequalityMenu, templateMenu, symbolMenu, graphMenu, graphAnalysis, distributionFields, sheetMenu, notesMenu, geometryMenu, widgetMenu } from './menus.mjs';
+import { calculatorMenu, documentMenu, insertMenu, trigMenu, inequalityMenu, templateMenu, symbolMenu, graphMenu, graphAnalysis, distributionFields, sheetMenu, notesMenu, geometryMenu, widgetMenu, programMenu } from './menus.mjs';
 
 import { calculatorDisplay, calculatorSpelling, correctCommandSpelling, expressionTokens, spellingReviewMessage, statementCommands } from './editor.mjs';
 import { evaluateSheets, plotTypes } from '../spreadsheet/data.mjs';
@@ -60,8 +61,15 @@ const widgetPage = createWidgetWorkspace($('widget-page'), {
   },
 });
 const onWidget = () => Boolean(pageOf(state).widget);
+const programPage = createProgramWorkspace($('program-page'), {
+  update: program => dispatch({ type: 'program', program }),
+  storeVariable: (name, value) => dispatch({ type: 'storeVariable', name, value }),
+  getVariables: () => problemOf(state).variables,
+  getSettings: () => state.document.settings,
+});
+const onProgram = () => Boolean(pageOf(state).program);
 const onData = () => Boolean(pageOf(state).data);
-const pageTitle = page => page.graph ? 'Graphs' : page.sheet ? 'Lists & Spreadsheet' : page.data ? 'Data & Statistics' : page.python ? 'Python' : page.notes ? 'Notes' : page.geometry ? 'Geometry' : page.widget ? 'Widget' : 'Calculator';
+const pageTitle = page => page.graph ? 'Graphs' : page.sheet ? 'Lists & Spreadsheet' : page.data ? 'Data & Statistics' : page.python ? 'Python' : page.notes ? 'Notes' : page.geometry ? 'Geometry' : page.widget ? 'Widget' : page.program ? 'Program Editor' : 'Calculator';
 let lastVariables, lastSheets = [], lastPrefs, derived;
 function linkedData() {
   const problem = problemOf(state), prefs = state.document.settings;
@@ -136,7 +144,7 @@ if (native) {
   native.updateMenus = context => {
     if (!nativeReady) return;
     const roots = context.graph ? graphMenu(context.graph) : context.sheet ? sheetMenu : context.data ? dataMenu() : context.python ? pythonMenu() : calculatorMenu;
-    native.setMenus({ menus: serializableMenu(documentMenu), page: serializableMenu(roots), title: context.graph ? 'Graphs' : context.sheet ? 'Lists & Spreadsheet' : context.data ? 'Data & Statistics' : context.python ? 'Python' : context.notes ? 'Notes' : context.geometry ? 'Geometry' : context.widget ? 'Widget' : 'Calculator' });
+    native.setMenus({ menus: serializableMenu(documentMenu), page: serializableMenu(roots), title: context.graph ? 'Graphs' : context.sheet ? 'Lists & Spreadsheet' : context.data ? 'Data & Statistics' : context.python ? 'Python' : context.notes ? 'Notes' : context.geometry ? 'Geometry' : context.widget ? 'Widget' : context.program ? 'Program Editor' : 'Calculator' });
   };
   nativeReady = true;
   native.updateMenus({});
@@ -236,6 +244,7 @@ function focusEntry() {
   if (onNotes()) { notesPage.focus(); return; }
   if (onGeometry()) { geometryPage.focus(); return; }
   if (onWidget()) { widgetPage.focus(); return; }
+  if (onProgram()) { programPage.focus(); return; }
   if (onData()) { dataPage.focus(); return; }
   if (onGraph()) { graph.focus(); return; }
   entry.focus({ preventScroll: true });
@@ -441,7 +450,7 @@ function renderMessage() {
 
 function render() {
   const page = pageOf(state), settings = state.document.settings;
-  const calculator = !page.graph && !page.sheet && !page.data && !page.python && !page.notes && !page.geometry && !page.widget;
+  const calculator = !page.graph && !page.sheet && !page.data && !page.python && !page.notes && !page.geometry && !page.widget && !page.program;
   const angle = { radian: 'RAD', degree: 'DEG', gradian: 'GRAD' }[settings.angle];
   $('page-title').textContent = state.inScratch ? 'Scratchpad · Calculate' : pageTitle(page);
   $('page-indicator').textContent = state.inScratch ? 'Scratchpad' : (state.problem + 1) + '.' + (state.page + 1);
@@ -477,6 +486,7 @@ function render() {
   notesPage.render(page.notes);
   geometryPage.render(page.geometry);
   widgetPage.render(page.widget);
+  programPage.render(page.program);
   const tabs = state.document.problems.map(item => item.pages.map(pageTitle).join('|')).join(',') +
     ';' + state.problem + '.' + state.page + ';' + state.inScratch;
   if (tabs !== shownTabs) {
@@ -963,6 +973,15 @@ function named(action) {
   if (onNotes() && action.startsWith('notes:')) { notesPage.action(action.slice(6)); return; }
   if (onGeometry() && action.startsWith('geometry:')) { geometryPage.action(action.slice(9)); return; }
   if (onWidget() && action.startsWith('widget:')) { widgetPage.action(action.slice(7)); return; }
+  if (onProgram() && action.startsWith('program:')) { programPage.action(action.slice(8)); return; }
+  if (action === 'calc:list-programs') {
+    const vars = Object.entries(problemOf(state).variables).filter(([, v]) => v?.type === 'callable');
+    const summary = vars.length
+      ? vars.map(([k, v]) => `${k}(${(v.params || []).join(',')}) [${v.kind === 'prgm' ? 'Prgm' : 'Func'}]`).join(', ')
+      : 'No stored functions or programs in this problem.';
+    setState({ ...state, notice: summary, error: '' });
+    return;
+  }
   if (onPython() && python.edit(action)) return;
   if (onData() && action === 'plot-bins') { dataPage.editBins(); return; }
   if (onData() && /^(plot-scale:|plot-frequency:|plot-toggle:)/.test(action)) {
@@ -1024,6 +1043,7 @@ function named(action) {
     case 'addNotes': replaceContext('addPage', { notes: true }); return;
     case 'addGeometry': replaceContext('addPage', { geometry: true }); return;
     case 'addWidget': replaceContext('addPage', { widget: true }); return;
+    case 'addProgram': replaceContext('addPage', { program: true }); return;
     case 'addData': replaceContext('addPage', { data: {} }); return;
     case 'addGraph': replaceContext('addPage', { graph: true }); return;
     case 'insert-menu': openMenu(action, 'Insert', insertMenu); return;
@@ -1071,6 +1091,10 @@ function named(action) {
         openMenu(action, 'Widget', widgetMenu);
         return;
       }
+      if (onProgram()) {
+        openMenu(action, 'Program Editor', programMenu);
+        return;
+      }
       if (onSheet()) {
         openMenu(action, 'Lists & Spreadsheet', sheetMenu);
         return;
@@ -1098,7 +1122,7 @@ function named(action) {
       else { closeMenu(); focusEntry(); }
       return;
     case 'new':
-      if ((!state.document.problems.some(p => p.pages.some(page => page.history.length || page.graph?.expressions.some(Boolean) || page.sheet || page.data || page.python?.source || page.notes?.blocks?.some(b => b.text || b.source) || page.geometry?.objects?.length || page.widget) || Object.keys(p.variables).length) && !state.input) ||
+      if ((!state.document.problems.some(p => p.pages.some(page => page.history.length || page.graph?.expressions.some(Boolean) || page.sheet || page.data || page.python?.source || page.notes?.blocks?.some(b => b.text || b.source) || page.geometry?.objects?.length || page.widget || page.program?.source) || Object.keys(p.variables).length) && !state.input) ||
           window.confirm('Start a new document? Save a copy first to keep the current document.')) {
         activeSavedFile = '';
         replaceContext('document', { document: newDocument() });
@@ -1252,7 +1276,7 @@ for (const [zone, row] of controls) {
 }
 
 document.addEventListener('pointerdown', event => {
-  if (event.target.closest('#keypad button') && (menuName || document.activeElement === entry || document.activeElement.closest('#graph-page, #sheet-page, #data-page, #python-page, #notes-page, #geometry-page, #widget-page'))) {
+  if (event.target.closest('#keypad button') && (menuName || document.activeElement === entry || document.activeElement.closest('#graph-page, #sheet-page, #data-page, #python-page, #notes-page, #geometry-page, #widget-page, #program-page'))) {
     syncEntrySelection();
     event.preventDefault();
   }
@@ -1626,7 +1650,7 @@ async function renderSavedFilesList() {
       openBtn.addEventListener('click', async () => {
         try {
           const { entry: loadedEntry, document: opened } = await loadSavedFile(file.id);
-          const hasWork = state.document.problems.some(p => p.pages.some(page => page.history.length || page.graph?.expressions.some(Boolean) || page.sheet || page.data || page.python?.source || page.notes?.blocks?.some(b => b.text || b.source) || page.geometry?.objects?.length || page.widget) || Object.keys(p.variables).length);
+          const hasWork = state.document.problems.some(p => p.pages.some(page => page.history.length || page.graph?.expressions.some(Boolean) || page.sheet || page.data || page.python?.source || page.notes?.blocks?.some(b => b.text || b.source) || page.geometry?.objects?.length || page.widget || page.program?.source) || Object.keys(p.variables).length);
           if ((!hasWork && !state.input) || window.confirm(`Open "${loadedEntry.name}" and replace the current document?`)) {
             activeSavedFile = loadedEntry.name;
             replaceContext('document', { document: opened });
@@ -1715,7 +1739,7 @@ $('files-export').addEventListener('click', () => named('save'));
 function openDocument(contents) {
   try {
     const opened = decodeDocument(contents);
-    const hasWork = state.document.problems.some(p => p.pages.some(page => page.history.length || page.graph?.expressions.some(Boolean) || page.sheet || page.data || page.python?.source || page.notes?.blocks?.some(b => b.text || b.source) || page.geometry?.objects?.length || page.widget) || Object.keys(p.variables).length);
+    const hasWork = state.document.problems.some(p => p.pages.some(page => page.history.length || page.graph?.expressions.some(Boolean) || page.sheet || page.data || page.python?.source || page.notes?.blocks?.some(b => b.text || b.source) || page.geometry?.objects?.length || page.widget || page.program?.source) || Object.keys(p.variables).length);
     if ((!hasWork && !state.input) || window.confirm('Replace the current document? Save a copy first to keep it.')) {
       replaceContext('document', { document: opened });
     }

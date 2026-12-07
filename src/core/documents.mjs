@@ -10,6 +10,7 @@ export const storageKey = 'study-cas-document-v1';
 export const emptyNotes = () => ({ blocks: [{ kind: 'text', text: '', style: 'body' }] });
 export const emptyGeometry = () => ({ objects: [], axes: true, grid: true, measurements: [] });
 export const emptyWidget = () => ({ kind: 'quadratic', params: { a: 1, b: -2, c: -3 } });
+export const emptyProgram = () => ({ name: 'myprog', kind: 'prgm', params: [], lib: null, source: 'Disp "Hello, Study CAS"' });
 export const emptyPage = () => ({ history: [], ans: null });
 export const emptyProblem = () => ({ variables: {}, locks: [], pages: [emptyPage()] });
 export function newDocument() {
@@ -168,6 +169,18 @@ function validWidget(widget) {
     ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 128)));
 }
 
+
+function validProgram(program) {
+  if (!record(program)) return false;
+  if (typeof program.name !== 'string' || program.name.length > 64) return false;
+  if (!['prgm', 'func'].includes(program.kind)) return false;
+  if (!Array.isArray(program.params) || program.params.length > 16 ||
+      !program.params.every(p => typeof p === 'string' && p.length <= 32)) return false;
+  if (program.lib !== null && program.lib !== undefined && !['pub', 'priv'].includes(program.lib)) return false;
+  if (typeof program.source !== 'string' || program.source.length > 16000) return false;
+  return true;
+}
+
 function validateDocument(doc) {
   if (!record(doc) || doc.format !== 'study-cas' || doc.version !== 1 || !record(doc.settings)) fail();
   const { mode, angle, complex, digits, graphDecimals, expFormat, vectorFormat, base, unitSystem } = doc.settings;
@@ -189,13 +202,14 @@ function validateDocument(doc) {
     }
     for (const page of problem.pages) {
       if (!record(page) || !Array.isArray(page.history) || page.history.length > 200) fail();
-      if ([page.graph, page.sheet, page.data, page.python, page.notes, page.geometry, page.widget].filter(value => value !== undefined).length > 1 ||
+      if ([page.graph, page.sheet, page.data, page.python, page.notes, page.geometry, page.widget, page.program].filter(value => value !== undefined).length > 1 ||
           (page.sheet !== undefined && !validSheet(page.sheet)) ||
           (page.python !== undefined && (!record(page.python) || typeof page.python.source !== 'string' ||
             page.python.source.length > 16000)) ||
           (page.notes !== undefined && !validNotes(page.notes)) ||
           (page.geometry !== undefined && !validGeometry(page.geometry)) ||
           (page.widget !== undefined && !validWidget(page.widget)) ||
+          (page.program !== undefined && !validProgram(page.program)) ||
           (page.data !== undefined && !validData(page.data))) fail();
       if (page.graph?.scatter !== undefined && (!record(page.graph.scatter) ||
           !['x', 'y'].every(key => typeof page.graph.scatter[key] === 'string' && page.graph.scatter[key].length <= 2048))) fail();

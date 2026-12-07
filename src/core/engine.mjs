@@ -2,6 +2,7 @@ import { hasStatCalculation, statCalculation } from '../statistics/stat-calculat
 import { trigTransform } from '../calculus/trig-transforms.mjs';
 import { hasInference, infer } from '../statistics/inference.mjs';
 import { parse } from './parser.mjs';
+import { executeProgram } from './program-runner.mjs';
 import { approximate, approximateFraction, basedExact, exact, factorInteger, gcd, integer, isPrimeInteger, numeric, real } from './numbers.mjs';
 import { approximateValue, callableValue, collectExactSum, combine, complexParts, constant, doneValue, format as formatValueForString, infinitySign, isInfinity, list, makeComplex, operation, polarValue, squareRoot, symbol, truth, undefValue, zero } from './values.mjs';
 import { clearSymbolicDivisors, eliminatePolynomialPair, polynomialCommand, rationalForm, solveRealCondition } from '../algebra/polynomial.mjs';
@@ -1874,9 +1875,13 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
         const { name, args } = node;
         if (!own(commands, name)) {
           const fn = scope[name];
-          if (fn?.type !== 'callable' || fn.kind !== 'func') throw new TypeError('Unknown command: ' + name + '.');
+          if (fn?.type !== 'callable') throw new TypeError('Unknown command: ' + name + '.');
           if (args.length !== fn.params.length) throw new TypeError('Wrong number of arguments for ' + name + '.');
           const values = args.map(arg => visit(arg, ignored));
+          if (Array.isArray(fn.body)) {
+            return executeProgram(fn, values, scope, settings).result;
+          }
+          if (fn.kind !== 'func') throw new TypeError('Unknown command: ' + name + '.');
           const enclosing = parameters;
           parameters = new Map(fn.params.map((param, i) => [param, values[i]]));
           try { return visit(fn.body, new Set([...ignored].filter(name => !parameters.has(name)))); }

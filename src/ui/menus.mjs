@@ -162,7 +162,11 @@ export const calculatorMenu = [
     group('Interest Conversion', [
       command('Nominal to Effective', 'eff', '1'), command('Effective to Nominal', 'nom', '2'),
     ], '4'),
-  ], '8'), unavailable('Functions & Programs', '9'),
+  ], '8'), group('Functions & Programs', [
+    action('New Program / Function…', 'addProgram', '1'),
+    action('View Stored Functions & Programs', 'calc:list-programs', '2'),
+    action('Define Function', 'emit:Define ', '3'),
+  ], '9'),
 ];
 
 const graphSettings = [
@@ -205,7 +209,7 @@ export const insertMenu = [
   action('Notes', 'addNotes', '6'),
   unavailable('Vernier DataQuest', '7'),
   action('Widget', 'addWidget', '8'),
-  unavailable('Program Editor', '9'),
+  action('Program Editor', 'addProgram', '9'),
   action('Python', 'addPython', 'A'),
   action('Problem', 'addProblem'),
 ];
@@ -346,5 +350,22 @@ export const widgetMenu = [
   ], '2'),
   group('Actions', [
     action('Reset Widget', 'widget:reset', '1'),
+  ], '3'),
+];
+
+export const programMenu = [
+  group('Check Syntax & Store', [
+    action('Check Syntax & Store', 'program:store', '1'),
+    action('Run Program / Function', 'program:run', '2'),
+  ], '1'),
+  group('Control', [
+    action('If…Then…Else…EndIf', 'program:template:if', '1'),
+    action('For…EndFor', 'program:template:for', '2'),
+    action('While…EndWhile', 'program:template:while', '3'),
+  ], '2'),
+  group('I/O & Scope', [
+    action('Local', 'program:template:local', '1'),
+    action('Disp', 'program:template:disp', '2'),
+    action('Return', 'program:template:return', '3'),
   ], '3'),
 ];

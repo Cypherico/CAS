@@ -1,4 +1,4 @@
-import { emptyGeometry, emptyNotes, emptyPage, emptyProblem, emptyWidget, newDocument } from './documents.mjs';
+import { emptyGeometry, emptyNotes, emptyPage, emptyProblem, emptyProgram, emptyWidget, newDocument } from './documents.mjs';
 import { emptySheet, emptyData } from '../spreadsheet/data.mjs';
 import { emptyGraph } from '../graphs/graph.mjs';
 
@@ -53,6 +53,8 @@ export function reduce(state, action) {
     case 'notes': return page.notes ? replacePage(state, { ...page, notes: action.notes }, action.variables ?? problemOf(state).variables) : state;
     case 'geometry': return page.geometry ? replacePage(state, { ...page, geometry: action.geometry }) : state;
     case 'widget': return page.widget ? replacePage(state, { ...page, widget: action.widget }) : state;
+    case 'program': return page.program ? replacePage(state, { ...page, program: action.program }) : state;
+    case 'storeVariable': return replacePage(state, page, { ...problemOf(state).variables, [action.name]: action.value });
     case 'sheet': return page.sheet ? replacePage(state, { ...page, sheet: action.sheet }) : state;
     case 'data': return page.data ? replacePage(state, { ...page, data: action.data }) : state;
     case 'graph': return page.graph ? replacePage(state, { ...page, graph: action.graph }) : state;
@@ -106,7 +108,7 @@ export function reduce(state, action) {
       const content = action.graph ? { graph: emptyGraph() } : action.sheet ? { sheet: emptySheet() } :
         action.data ? { data: { ...emptyData(), ...action.data } } : action.python ? { python: { source: '' } } :
         action.notes ? { notes: emptyNotes() } :
-        action.geometry ? { geometry: emptyGeometry() } : action.widget ? { widget: emptyWidget() } : action.customPage ? action.customPage : {};
+        action.geometry ? { geometry: emptyGeometry() } : action.widget ? { widget: emptyWidget() } : action.program ? { program: emptyProgram() } : action.customPage ? action.customPage : {};
       const problems = state.document.problems.map((item, index) => index === state.problem ?
         { ...item, pages: [...item.pages, { ...emptyPage(), ...content }] } : item);
       return applyInput({ ...state, document: { ...state.document, problems }, inScratch: false,

@@ -111,6 +111,41 @@
             </div>
             <output role="status"></output>
           </section>
+          <section id="program-page" aria-label="Program Editor" hidden>
+            <div class="program-header">
+              <label>Name <input type="text" class="program-name" value="myprog" maxlength="64"></label>
+              <label>Type
+                <select class="program-kind">
+                  <option value="prgm">Program (Prgm)</option>
+                  <option value="func">Function (Func)</option>
+                </select>
+              </label>
+              <label>Params <input type="text" class="program-params" placeholder="x, y"></label>
+              <label>Library
+                <select class="program-lib">
+                  <option value="">None</option>
+                  <option value="pub">LibPub</option>
+                  <option value="priv">LibPriv</option>
+                </select>
+              </label>
+              <button type="button" class="program-store-btn" data-prog-action="store">Check Syntax &amp; Store</button>
+            </div>
+            <div class="program-templates">
+              <button type="button" data-prog-template="if">If…Then</button>
+              <button type="button" data-prog-template="for">For</button>
+              <button type="button" data-prog-template="while">While</button>
+              <button type="button" data-prog-template="local">Local</button>
+              <button type="button" data-prog-template="disp">Disp</button>
+              <button type="button" data-prog-template="return">Return</button>
+              <span class="program-run-group">
+                <input type="text" class="program-run-args" placeholder="Args (e.g. 3, 4)" aria-label="Run arguments">
+                <button type="button" data-prog-action="run">Run</button>
+              </span>
+            </div>
+            <textarea class="program-source" spellcheck="false" aria-label="Program source code"></textarea>
+            <pre class="program-output" aria-label="Program output"></pre>
+            <output role="status"></output>
+          </section>
           <section id="sheet-page" aria-label="Lists &amp; Spreadsheet" hidden></section>
           <section id="data-page" aria-label="Data &amp; Statistics" hidden></section>
           <section id="graph-page" aria-label="Graphs" hidden>

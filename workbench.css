@@ -502,3 +502,22 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 .widget-saved-item { display: flex; justify-content: space-between; align-items: center; padding: 5px 8px; border: 1px solid #e7edf0; border-radius: 4px; font-size: 12.5px; }
 .widget-saved-empty { font-size: 12px; color: var(--muted); }
 #widget-page > output { padding: 4px 10px; font-size: 12px; color: var(--muted); border-top: 1px solid #e7edf0; min-height: 24px; }
+
+#program-page { grid-row: 1 / -1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #fff; }
+#program-page[hidden] { display: none; }
+.program-header, .program-templates { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 9px; border-bottom: 1px solid var(--border); background: #f7f9fa; font-size: 12px; }
+.program-header label { display: flex; align-items: center; gap: 4px; color: var(--ink); font-weight: 500; }
+.program-header input, .program-header select, .program-run-args { border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; font-size: 12px; background: #fff; }
+.program-name { width: 100px; }
+.program-params { width: 90px; }
+.program-run-args { width: 120px; }
+.program-header button, .program-templates button { border: 1px solid var(--border); border-radius: 4px; background: #fff; padding: 4px 8px; font-size: 12px; cursor: pointer; }
+.program-header button:hover, .program-templates button:hover { background: #e3eff2; }
+.program-store-btn { background: #2e7694 !important; border-color: #2e7694 !important; color: #fff; font-weight: 600; }
+.program-store-btn:hover { background: #245f78 !important; }
+.program-run-group { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.program-source { flex: 1; min-height: 150px; border: 0; padding: 10px 12px; font: 13px/1.5 Consolas, 'Courier New', monospace; resize: none; outline: none; color: #1a2830; }
+.program-output { margin: 0; padding: 6px 12px; max-height: 110px; overflow-y: auto; background: #f4f7f9; border-top: 1px solid var(--border); font: 12px/1.45 Consolas, 'Courier New', monospace; color: #193848; }
+.program-output:empty { display: none; }
+#program-page > output { padding: 4px 10px; font-size: 12px; color: var(--muted); border-top: 1px solid #e7edf0; min-height: 24px; }
+#program-page > output[data-state="error"] { color: #b53425; }
