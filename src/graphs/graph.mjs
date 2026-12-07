@@ -527,3 +527,82 @@ export function graphSnap(curves, point, w, xPerPixel, yPerPixel) {
       return Number(b.title === 'Intersection') - Number(a.title === 'Intersection') || gap;
     })[0] ?? null;
 }
+
+export function graphEntry(source) {
+  const trimmed = source.trim();
+  const polarMatch = /^r(?:\d*\s*\(\s*(?:θ|theta)\s*\))?\s*=\s*(.+)$/i.exec(trimmed);
+  if (polarMatch) return { kind: 'polar', r: polarMatch[1] };
+  const paramMatch = /^(?:x\d*\s*\(\s*t\s*\)\s*=\s*|x\s*=\s*)([^;]+);\s*(?:y\d*\s*\(\s*t\s*\)\s*=\s*|y\s*=\s*)(.+)$/i.exec(trimmed);
+  if (paramMatch) return { kind: 'parametric', x: paramMatch[1].trim(), y: paramMatch[2].trim() };
+  const paramFn = /^param\s*\(\s*([^,]+),\s*(.+)\)$/i.exec(trimmed);
+  if (paramFn) return { kind: 'parametric', x: paramFn[1].trim(), y: paramFn[2].trim() };
+  const odeMatch = /^(?:y\d*'|dy\s*\/\s*dx)\s*=\s*(.+)$/i.exec(trimmed);
+  if (odeMatch) return { kind: 'slopefield', expr: odeMatch[1].trim() };
+  const rel = graphRelation(trimmed);
+  return { kind: rel.relation ? 'inequality' : 'function', ...rel };
+}
+
+export function sampleParametric(xSource, ySource, variables, settings, tMin = 0, tMax = 2 * Math.PI, count = 360) {
+  const xExpr = graphExpression(xSource, variables);
+  const yExpr = graphExpression(ySource, variables);
+  const argsX = { source: xSource, forceApproximate: true, settings, variables: { ...variables } };
+  const argsY = { source: ySource, forceApproximate: true, settings, variables: { ...variables } };
+  return Array.from({ length: count + 1 }, (_, i) => {
+    const t = tMin + (tMax - tMin) * (i / count);
+    argsX.variables.t = approximate(t);
+    argsY.variables.t = approximate(t);
+    try {
+      const rx = calculate(argsX, [xExpr], true).result;
+      const ry = calculate(argsY, [yExpr], true).result;
+      return { t, x: numeric(rx) ? real(rx) : NaN, y: numeric(ry) ? real(ry) : NaN };
+    } catch {
+      return { t, x: NaN, y: NaN };
+    }
+  });
+}
+
+export function samplePolar(rSource, variables, settings, thetaMin = 0, thetaMax = 2 * Math.PI, count = 360) {
+  const rExpr = graphExpression(rSource, variables);
+  const args = { source: rSource, forceApproximate: true, settings: { ...settings, angle: 'radian' }, variables: { ...variables } };
+  return Array.from({ length: count + 1 }, (_, i) => {
+    const theta = thetaMin + (thetaMax - thetaMin) * (i / count);
+    args.variables.theta = approximate(theta);
+    args.variables['θ'] = approximate(theta);
+    try {
+      const res = calculate(args, [rExpr], true).result;
+      const r = numeric(res) ? real(res) : NaN;
+      return { theta, r, x: r * Math.cos(theta), y: r * Math.sin(theta) };
+    } catch {
+      return { theta, r: NaN, x: NaN, y: NaN };
+    }
+  });
+}
+
+export function sampleSlopeField(odeSource, variables, settings, window, cols = 15, rows = 11) {
+  const expr = graphExpression(odeSource, variables);
+  const args = { source: odeSource, forceApproximate: true, settings, variables: { ...variables } };
+  const dx = (window.xMax - window.xMin) / (cols + 1);
+  const dy = (window.yMax - window.yMin) / (rows + 1);
+  const lenX = dx * 0.35;
+  const lenY = dy * 0.35;
+  const segments = [];
+  for (let i = 1; i <= cols; i++) {
+    const x = window.xMin + i * dx;
+    for (let j = 1; j <= rows; j++) {
+      const y = window.yMin + j * dy;
+      args.variables.x = approximate(x);
+      args.variables.y = approximate(y);
+      try {
+        const res = calculate(args, [expr], true).result;
+        if (!numeric(res)) continue;
+        const slope = real(res);
+        if (!Number.isFinite(slope)) continue;
+        const angle = Math.atan(slope * (dx / dy));
+        const halfX = Math.cos(angle) * lenX;
+        const halfY = Math.sin(angle) * lenY;
+        segments.push({ x1: x - halfX, y1: y - halfY, x2: x + halfX, y2: y + halfY });
+      } catch { /* skip undefined points */ }
+    }
+  }
+  return segments;
+}

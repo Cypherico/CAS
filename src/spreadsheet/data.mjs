@@ -39,7 +39,7 @@ export function validSheet(sheet) {
     typeof value.statement === 'string' && (hasInference(value.statement) || hasNonlinearRegression(value.statement)) &&
       Array.isArray(value.args) && value.args.length > 0 && value.args.length <= 13 && value.args.every(source) :
     sheetAnalyses.has(value.kind) && value.x && [value.x, value.y, value.frequency].every(statsSource) &&
-      (value.kind === 'one' ? value.y === '' : Boolean(value.y)));
+      ((value.kind === 'one' || value.kind === 'fivenum') ? value.y === '' : Boolean(value.y)));
   if (stats !== undefined && !entries(stats, sheetWidth / 2, ([key, value]) =>
     /^[a-o]$/.test(key) && validAnalysis(value) &&
     !Object.hasOwn(stats, String.fromCharCode(key.charCodeAt(0) + 1)))) return false;
