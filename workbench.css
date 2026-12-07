@@ -599,3 +599,6 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 .tvm-row { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 8px; font-size: 13px; }
 .tvm-row input, .tvm-row select { padding: 4px 7px; border: 1px solid var(--border); border-radius: 4px; font: 13px ui-monospace, monospace; }
 .tvm-row button { padding: 4px 10px; border: 1px solid #195e75; background: #195e75; color: #fff; border-radius: 4px; font-size: 12px; }
+
+.piecewise-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.piecewise-row input { padding: 4px 7px; border: 1px solid var(--border); border-radius: 4px; font: 13px ui-monospace, monospace; }

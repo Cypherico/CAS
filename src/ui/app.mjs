@@ -1331,6 +1331,80 @@ function openUnitConverter() {
   valInput.select();
 }
 
+
+function openPiecewiseBuilder() {
+  let dialog = document.getElementById('piecewise-builder-dialog');
+  if (!dialog) {
+    dialog = document.createElement('dialog');
+    dialog.id = 'piecewise-builder-dialog';
+    dialog.className = 'tvm-solver-dialog';
+    dialog.setAttribute('aria-label', 'Piecewise Function Builder');
+    document.body.append(dialog);
+  }
+  let branches = 2;
+  const renderForm = () => {
+    const form = document.createElement('form');
+    form.method = 'dialog';
+    const title = document.createElement('h2');
+    title.textContent = 'Piecewise Function';
+    const countRow = document.createElement('div');
+    countRow.className = 'tvm-row';
+    const countLab = document.createElement('label'); countLab.textContent = 'Branches';
+    const countSel = document.createElement('select');
+    for (const n of [2, 3, 4, 5]) {
+      const opt = document.createElement('option'); opt.value = String(n); opt.textContent = String(n);
+      if (n === branches) opt.selected = true;
+      countSel.append(opt);
+    }
+    countSel.onchange = () => { branches = Number(countSel.value); renderForm(); };
+    countRow.append(countLab, countSel);
+    form.append(title, countRow);
+
+    const rows = [];
+    for (let i = 0; i < branches; i++) {
+      const r = document.createElement('div');
+      r.className = 'piecewise-row';
+      const expr = document.createElement('input');
+      expr.type = 'text';
+      expr.placeholder = i === 0 ? 'x^2' : '2*x + 1';
+      expr.setAttribute('aria-label', `Branch ${i + 1} expression`);
+      const cond = document.createElement('input');
+      cond.type = 'text';
+      cond.placeholder = i === 0 ? 'x < 0' : (i === branches - 1 ? '(optional / otherwise)' : 'x >= 0');
+      cond.setAttribute('aria-label', `Branch ${i + 1} condition`);
+      rows.push({ expr, cond });
+      r.append(expr, cond);
+      form.append(r);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'dialog-actions';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel';
+    cancel.onclick = () => dialog.close();
+    const ok = document.createElement('button'); ok.type = 'submit'; ok.textContent = 'Insert';
+    actions.append(cancel, ok);
+    form.append(actions);
+    form.onsubmit = e => {
+      e.preventDefault();
+      const args = [];
+      for (const { expr, cond } of rows) {
+        const ex = expr.value.trim() || '0';
+        const co = cond.value.trim();
+        args.push(ex);
+        if (co) args.push(co);
+      }
+      const out = 'piecewise(' + args.join(', ') + ')';
+      dialog.close();
+      dispatch({ type: 'insert', text: out, offset: out.length });
+      focusEntry();
+    };
+    dialog.replaceChildren(form);
+    rows[0]?.expr.focus();
+  };
+  renderForm();
+  dialog.showModal();
+}
+
 function named(action) {
   if (action.startsWith('command:')) { insertCommand(action.slice(8)); focusEntry(); return; }
   if (onGraph() && /^graph-(toggle-(axes|entry|3d)|grid:)/.test(action)) {

@@ -70,6 +70,7 @@ export const calculatorMenu = [
   group('Algebra', [
     command('Solve', 'solve', '1'), command('Factor', 'factor', '2'), command('Expand', 'expand', '3'),
     command('Zeros', 'zeros', '4'), command('Complete the Square', 'completeSquare', '5'), command('Numerical Solve', 'nSolve', '6'),
+    action('Piecewise Function…', 'piecewise-builder'),
     group('Solve System of Equations', [action('Solve System', 'solve-system', '1'), action('Solve Linear System', 'linear-system', '2')], '7'),
     group('Polynomial Tools', [
       command('Polynomial Roots', 'polyRoots'), command('Polynomial Coefficients', 'polyCoeffs'),
