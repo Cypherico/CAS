@@ -712,7 +712,7 @@ export function createSheet(root, update, quickGraph, graphBridge = null) {
 
 const svgNS = 'http://www.w3.org/2000/svg';
 const palette = ['#395aa0', '#a04a39', '#497756', '#735797', '#a47939', '#397983'];
-function drawChart(svg, model, config, decimals) {
+function drawChart(svg, model, config, decimals, variables = {}, settings = {}) {
   const width = Math.max(240, svg.clientWidth), height = Math.max(200, svg.clientHeight);
   const left = 58, right = width - 24, top = 22, bottom = height - 56;
   const display = value => graphDisplay(value, decimals);
@@ -849,10 +849,63 @@ function drawChart(svg, model, config, decimals) {
     for (const point of points) circle(x(point.x), center, display(point.x));
   } else {
     const stack = model.type === 'dot', step = stack ? Math.max(1, Math.ceil(hiY / 160)) : 1;
+    const groups = model.groups ?? [];
     for (const point of points) {
-      const title = 'Row ' + point.row + ' · ' + display(point.x) + (stack ? '' : ', ' + display(point.y));
-      if (!stack) circle(x(point.x), y(point.y), title);
-      else for (let i = point.y - point.count + 1; i <= point.y; i += step) circle(x(point.x), y(i), title);
+      const color = point.group ? palette[Math.max(0, groups.indexOf(point.group)) % palette.length] : '#395aa0';
+      const title = 'Row ' + point.row + (point.group ? ' [' + point.group + ']' : '') + ' · ' + display(point.x) + (stack ? '' : ', ' + display(point.y));
+      if (!stack) add('circle', { cx: x(point.x), cy: y(point.y), r: 3.5, fill: color }, title);
+      else for (let i = point.y - point.count + 1; i <= point.y; i += step) add('circle', { cx: x(point.x), cy: y(i), r: 3.5, fill: color }, title);
+    }
+    if (groups.length) {
+      groups.slice(0, 6).forEach((name, idx) => {
+        const ly = top + 14 + idx * 16;
+        add('circle', { cx: right - 68, cy: ly - 4, r: 4, fill: palette[idx % palette.length] });
+        label(right - 58, ly, name, 'start');
+      });
+    }
+  }
+  if (config.plotFn && !box.length && !categories.length) {
+    try {
+      const ast = parse(config.plotFn);
+      const sampled = [];
+      for (let i = 0; i <= 120; i++) {
+        const xv = loX + (hiX - loX) * i / 120;
+        try {
+          const val = calculate({ source: config.plotFn, variables: { ...variables, x: approximate(xv) }, settings }, ast).result;
+          const yv = real(val);
+          if (Number.isFinite(yv) && yv >= loY - (hiY - loY) && yv <= hiY + (hiY - loY)) sampled.push({ x: xv, y: yv });
+        } catch {}
+      }
+      if (sampled.length > 1) plotLine(sampled, palette[2]);
+    } catch {}
+  }
+  const ml = config.movableLine;
+  const activeSlope = ml?.active ? ml : (config.fit && model.fit && config.movableLine?.showResiduals ? { m: model.fit.slope, b: model.fit.intercept, showResiduals: true, active: false } : null);
+  if (activeSlope && !box.length && !categories.length && !bins.length) {
+    if (activeSlope.showResiduals) {
+      for (const point of points) {
+        const yHat = activeSlope.m * point.x + activeSlope.b;
+        const px1 = x(point.x), py1 = y(point.y), py2 = y(yHat);
+        const side = Math.abs(py2 - py1);
+        if (side > 0.5 && Number.isFinite(side)) {
+          add('rect', {
+            x: point.y >= yHat ? px1 : Math.max(left, px1 - side),
+            y: Math.min(py1, py2),
+            width: side,
+            height: side,
+            fill: '#a04a3926',
+            stroke: '#a04a3988',
+            'stroke-width': 1,
+          });
+        }
+      }
+    }
+    if (ml?.active) {
+      const p1 = { x: loX, y: ml.m * loX + ml.b };
+      const p2 = { x: hiX, y: ml.m * hiX + ml.b };
+      add('line', { x1: x(p1.x), y1: y(p1.y), x2: x(p2.x), y2: y(p2.y), stroke: '#2c7a56', 'stroke-width': 2, 'stroke-dasharray': '5 3' });
+      add('circle', { cx: x(p1.x), cy: y(p1.y), r: 6, fill: '#2c7a56', stroke: '#fff', 'stroke-width': 1.5, class: 'movable-handle', 'data-end': 'left', style: 'cursor:ns-resize' });
+      add('circle', { cx: x(p2.x), cy: y(p2.y), r: 6, fill: '#2c7a56', stroke: '#fff', 'stroke-width': 1.5, class: 'movable-handle', 'data-end': 'right', style: 'cursor:ns-resize' });
     }
   }
   for (const bin of bins) add('rect', { x: x(bin.x), y: y(bin.y), width: x(bin.x + model.width) - x(bin.x),
@@ -876,6 +929,7 @@ function drawChart(svg, model, config, decimals) {
         height: bottom - y(value), fill: palette[index % palette.length] }, title);
     }
   });
+  return { loX, hiX, loY, hiY, left, right, top, bottom };
 }
 
 export function createDataWorkspace(root, update) {
@@ -889,21 +943,73 @@ export function createDataWorkspace(root, update) {
   const binsForm = element('form', { method: 'dialog' });
   const binsLabel = element('label', {}, 'Number of equal-width bins ');
   const bins = element('input', { type: 'number', min: 1, max: 40, required: '', 'aria-label': 'Number of bins' });
+  const binWidthLabel = element('label', {}, 'Bin Width (optional) ');
+  const binWidthInput = element('input', { type: 'number', step: 'any', min: '0.0001', 'aria-label': 'Bin Width' });
+  const binAlignLabel = element('label', {}, 'Alignment (optional) ');
+  const binAlignInput = element('input', { type: 'number', step: 'any', 'aria-label': 'Bin Alignment' });
   const buttons = element('div', { class: 'dialog-actions' });
   buttons.append(element('button', { value: 'cancel', formnovalidate: '' }, 'Cancel'),
     element('button', { value: 'apply' }, 'OK'));
   binsLabel.append(bins);
-  binsForm.append(element('h2', {}, 'Bin Settings'), binsLabel, buttons);
+  binWidthLabel.append(binWidthInput);
+  binAlignLabel.append(binAlignInput);
+  binsForm.append(element('h2', {}, 'Bin Settings'), binsLabel, binWidthLabel, binAlignLabel, buttons);
   binsDialog.append(binsForm);
-  root.append(surface, status, binsDialog);
-  let page, variables, settings, model;
+  const fnDialog = element('dialog', { 'aria-label': 'Plot Function' });
+  const fnForm = element('form', { method: 'dialog' });
+  const fnLabel = element('label', {}, 'f(x) = ');
+  const fnInput = element('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Plot function expression' });
+  const fnButtons = element('div', { class: 'dialog-actions' });
+  fnButtons.append(element('button', { value: 'cancel', formnovalidate: '' }, 'Cancel'),
+    element('button', { value: 'apply' }, 'OK'));
+  fnLabel.append(fnInput);
+  fnForm.append(element('h2', {}, 'Plot Function'), fnLabel, fnButtons);
+  fnDialog.append(fnForm);
+  root.append(surface, status, binsDialog, fnDialog);
+  let page, variables, settings, model, chartBounds = null, draggingEnd = null;
   binsForm.addEventListener('submit', event => {
-    if (event.submitter?.value !== 'cancel') update({ ...page, bins: bins.valueAsNumber });
+    if (event.submitter?.value !== 'cancel') {
+      const next = { ...page, bins: bins.valueAsNumber };
+      if (binWidthInput.value.trim() && Number.isFinite(binWidthInput.valueAsNumber) && binWidthInput.valueAsNumber > 0) next.binWidth = binWidthInput.valueAsNumber;
+      else delete next.binWidth;
+      if (binAlignInput.value.trim() && Number.isFinite(binAlignInput.valueAsNumber)) next.binAlign = binAlignInput.valueAsNumber;
+      else delete next.binAlign;
+      update(next);
+    }
   });
+  fnForm.addEventListener('submit', event => {
+    if (event.submitter?.value !== 'cancel') {
+      const expr = fnInput.value.trim();
+      const next = { ...page };
+      if (expr) next.plotFn = expr;
+      else delete next.plotFn;
+      update(next);
+    }
+  });
+  svg.addEventListener('pointerdown', event => {
+    const handle = event.target.closest?.('.movable-handle');
+    if (!handle || !chartBounds || !page?.movableLine?.active) return;
+    draggingEnd = handle.dataset.end;
+    handle.setPointerCapture?.(event.pointerId);
+  });
+  svg.addEventListener('pointermove', event => {
+    if (!draggingEnd || !chartBounds || !page?.movableLine?.active) return;
+    const rect = svg.getBoundingClientRect();
+    const py = (event.clientY - rect.top) * (svg.viewBox.baseVal.height / Math.max(1, rect.height));
+    const { loX, hiX, loY, hiY, top, bottom } = chartBounds;
+    const yVal = loY + (bottom - py) / Math.max(1, bottom - top) * (hiY - loY);
+    const ml = page.movableLine;
+    const yLeft = draggingEnd === 'left' ? yVal : ml.m * loX + ml.b;
+    const yRight = draggingEnd === 'right' ? yVal : ml.m * hiX + ml.b;
+    const m = (yRight - yLeft) / Math.max(1e-9, hiX - loX);
+    const b = yLeft - m * loX;
+    update({ ...page, movableLine: { ...ml, m, b } });
+  });
+  svg.addEventListener('pointerup', () => { draggingEnd = null; });
   function paint() {
-    if (!page || !model) { svg.replaceChildren(); return; }
-    try { drawChart(svg, model, page, settings.graphDecimals); }
-    catch (error) { svg.replaceChildren(); status.textContent = error.message; }
+    if (!page || !model) { svg.replaceChildren(); chartBounds = null; return; }
+    try { chartBounds = drawChart(svg, model, page, settings.graphDecimals, variables, settings); }
+    catch (error) { svg.replaceChildren(); chartBounds = null; status.textContent = error.message; }
   }
   new ResizeObserver(paint).observe(svg);
   function select(parent, key, title, options, initial) {
@@ -927,8 +1033,29 @@ export function createDataWorkspace(root, update) {
     get plotType() { return model?.type; },
     editBins() {
       bins.value = page.bins;
+      binWidthInput.value = page.binWidth ?? '';
+      binAlignInput.value = page.binAlign ?? '';
       binsDialog.showModal();
       bins.select();
+    },
+    editPlotFunction() {
+      fnInput.value = page.plotFn ?? '';
+      fnDialog.showModal();
+      fnInput.select();
+    },
+    toggleMovableLine() {
+      const cur = page.movableLine;
+      if (cur?.active) {
+        update({ ...page, movableLine: { ...cur, active: false } });
+        return;
+      }
+      const m = model?.fit?.slope ?? 1;
+      const b = model?.fit?.intercept ?? 0;
+      update({ ...page, movableLine: { active: true, m, b, showResiduals: cur?.showResiduals ?? false } });
+    },
+    toggleResiduals() {
+      const cur = page.movableLine ?? { active: false, m: model?.fit?.slope ?? 1, b: model?.fit?.intercept ?? 0, showResiduals: false };
+      update({ ...page, movableLine: { ...cur, showResiduals: !cur.showResiduals } });
     },
     render(data, lists, prefs) {
       root.hidden = !data;
@@ -946,7 +1073,13 @@ export function createDataWorkspace(root, update) {
         model = dataModel(page, variables);
         if (!page.x && !model.vertical) status.textContent = 'Choose a named list on the x-axis.';
         else if (!model.points?.length && !model.categories?.length && !model.bins?.length && !model.box) status.textContent = 'No plottable data for these variables.';
-        else if (page.fit && model.fit && model.type !== 'residual') status.textContent =
+        else if (page.movableLine?.active && model.points?.length) {
+          const { m, b } = page.movableLine;
+          const ssRes = model.points.reduce((acc, p) => acc + (p.y - (m * p.x + b)) ** 2, 0);
+          status.textContent = 'Movable: y = ' + graphDisplay(m, prefs.graphDecimals) + 'x ' +
+            (b < 0 ? '− ' : '+ ') + graphDisplay(Math.abs(b), prefs.graphDecimals) +
+            '  (SS_res = ' + graphDisplay(ssRes, prefs.graphDecimals) + ')';
+        } else if (page.fit && model.fit && model.type !== 'residual') status.textContent =
           'y = ' + graphDisplay(model.fit.slope, prefs.graphDecimals) + 'x ' +
           (model.fit.intercept < 0 ? '− ' : '+ ') + graphDisplay(Math.abs(model.fit.intercept), prefs.graphDecimals);
       } catch (error) { status.textContent = error.message; }

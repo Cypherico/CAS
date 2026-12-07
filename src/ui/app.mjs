@@ -120,33 +120,49 @@ const pythonMenu = () => python.shell ? [{
   ],
 }];
 
-const dataMenu = () => [
-  { label: 'Plot Type', key: '1', items: Object.entries(plotTypes).map(([type, label]) => ({ label, action: 'plot-type:' + type })) },
-  { label: 'Plot Properties', key: '2', items: [
-    { label: 'Add X Variable', action: 'plot-axis:x' },
-    { label: 'Add Y Variable', action: 'plot-axis:y' },
-    { label: 'Remove X Variable', action: 'plot-remove:x' },
-    { label: 'Remove Y Variable', action: 'plot-remove:y' },
-    { label: 'Frequency List', items: [
-      { label: 'None', action: 'plot-frequency:' },
-      ...Object.entries(linkedData().variables).filter(([, value]) => value.type === 'list')
-        .map(([name]) => ({ label: name, action: 'plot-frequency:' + name })),
+const dataMenu = () => {
+  const plot = pageOf(state).data ?? {};
+  const listNames = Object.entries(linkedData().variables).filter(([, value]) => value.type === 'list').map(([name]) => name);
+  const isBox = ['box', 'modified'].includes(dataPage.plotType);
+  const showOutliers = plot.outliers !== undefined ? plot.outliers : dataPage.plotType === 'modified';
+  return [
+    { label: 'Plot Type', key: '1', items: Object.entries(plotTypes).map(([type, label]) => ({ label, action: 'plot-type:' + type })) },
+    { label: 'Plot Properties', key: '2', items: [
+      { label: 'Add X Variable', action: 'plot-axis:x' },
+      { label: 'Add Y Variable', action: 'plot-axis:y' },
+      { label: 'Remove X Variable', action: 'plot-remove:x' },
+      { label: 'Remove Y Variable', action: 'plot-remove:y' },
+      { label: 'Group / Color By', items: [
+        { label: 'None', action: 'plot-group:' },
+        ...listNames.map(name => ({ label: name, action: 'plot-group:' + name })),
+      ] },
+      { label: 'Frequency List', items: [
+        { label: 'None', action: 'plot-frequency:' },
+        ...listNames.map(name => ({ label: name, action: 'plot-frequency:' + name })),
+      ] },
+      ...(isBox ? [{ label: showOutliers ? 'Hide Outliers' : 'Show Outliers', action: 'plot-outliers' }] : []),
+      ...(dataPage.plotType === 'histogram' ? [{ label: 'Histogram Properties', items: [
+        { label: 'Histogram Scale', items: [['Frequency', 'count'], ['Percent', 'percent'], ['Density', 'density']]
+          .map(([label, scale]) => ({ label, action: 'plot-scale:' + scale })) },
+        { label: 'Bin Settings', action: 'plot-bins' },
+      ] }] : []),
     ] },
-    ...(dataPage.plotType === 'histogram' ? [{ label: 'Histogram Properties', items: [
-      { label: 'Histogram Scale', items: [['Frequency', 'count'], ['Percent', 'percent'], ['Density', 'density']]
-        .map(([label, scale]) => ({ label, action: 'plot-scale:' + scale })) },
-      { label: 'Bin Settings', action: 'plot-bins' },
-    ] }] : []),
-  ] },
-  ...(['histogram', 'scatter', 'line'].includes(dataPage.plotType) ? [{
-    label: 'Analyze', key: '4',
-    items: dataPage.plotType === 'histogram' ? [{
-      label: pageOf(state).data.density ? 'Hide Normal PDF' : 'Show Normal PDF', action: 'plot-toggle:density',
-    }] : [{ label: 'Regression', items: [{
-      label: pageOf(state).data.fit ? 'Remove Regression' : 'Show Linear (mx+b)', action: 'plot-toggle:fit',
-    }] }],
-  }] : []),
-];
+    ...(['histogram', 'scatter', 'line'].includes(dataPage.plotType) ? [{
+      label: 'Analyze', key: '4',
+      items: dataPage.plotType === 'histogram' ? [
+        { label: plot.density ? 'Hide Normal PDF' : 'Show Normal PDF', action: 'plot-toggle:density' },
+        { label: 'Plot Function…', action: 'plot-fn' },
+      ] : [
+        { label: plot.movableLine?.active ? 'Remove Movable Line' : 'Add Movable Line', action: 'plot-movable' },
+        { label: plot.movableLine?.showResiduals ? 'Hide Residual Squares' : 'Show Residual Squares', action: 'plot-residuals' },
+        { label: 'Plot Function…', action: 'plot-fn' },
+        { label: 'Regression', items: [{
+          label: plot.fit ? 'Remove Regression' : 'Show Linear (mx+b)', action: 'plot-toggle:fit',
+        }] },
+      ],
+    }] : []),
+  ];
+};
 
 const native = globalThis.studyCASNative;
 let nativeReady = false;
@@ -1002,6 +1018,23 @@ function named(action) {
   }
   if (onPython() && python.edit(action)) return;
   if (onData() && action === 'plot-bins') { dataPage.editBins(); return; }
+  if (onData() && action === 'plot-fn') { dataPage.editPlotFunction(); return; }
+  if (onData() && action === 'plot-movable') { dataPage.toggleMovableLine(); return; }
+  if (onData() && action === 'plot-residuals') { dataPage.toggleResiduals(); return; }
+  if (onData() && action === 'plot-outliers') {
+    const plot = pageOf(state).data;
+    const cur = plot.outliers !== undefined ? plot.outliers : dataPage.plotType === 'modified';
+    dispatch({ type: 'data', data: { ...plot, outliers: !cur } });
+    return;
+  }
+  if (onData() && action.startsWith('plot-group:')) {
+    const plot = pageOf(state).data;
+    const groupBy = action.slice(11);
+    const next = { ...plot };
+    if (groupBy) next.groupBy = groupBy; else delete next.groupBy;
+    dispatch({ type: 'data', data: next });
+    return;
+  }
   if (onData() && /^(plot-scale:|plot-frequency:|plot-toggle:)/.test(action)) {
     const [kind, value] = action.split(':');
     const plot = pageOf(state).data;

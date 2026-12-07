@@ -64,11 +64,26 @@ export function validSheet(sheet) {
 }
 
 export function validData(data) {
-  return Boolean(data && Object.hasOwn(plotTypes, data.type) && ['x', 'y', 'frequency'].every(key =>
-    typeof data[key] === 'string' && data[key].length <= 2048) &&
-    Number.isInteger(data.bins) && data.bins >= 1 && data.bins <= 40 &&
-    ['count', 'percent', 'density'].includes(data.scale) &&
-    typeof data.fit === 'boolean' && typeof data.density === 'boolean');
+  if (!data || !Object.hasOwn(plotTypes, data.type) || !['x', 'y', 'frequency'].every(key =>
+    typeof data[key] === 'string' && data[key].length <= 2048)) return false;
+  if (!Number.isInteger(data.bins) || data.bins < 1 || data.bins > 40) return false;
+  if (!['count', 'percent', 'density'].includes(data.scale)) return false;
+  if (typeof data.fit !== 'boolean' || typeof data.density !== 'boolean') return false;
+  if (data.binWidth !== undefined && data.binWidth !== null &&
+    (typeof data.binWidth !== 'number' || !Number.isFinite(data.binWidth) || data.binWidth <= 0)) return false;
+  if (data.binAlign !== undefined && data.binAlign !== null &&
+    (typeof data.binAlign !== 'number' || !Number.isFinite(data.binAlign))) return false;
+  if (data.outliers !== undefined && typeof data.outliers !== 'boolean') return false;
+  if (data.groupBy !== undefined && (typeof data.groupBy !== 'string' || data.groupBy.length > 24)) return false;
+  if (data.plotFn !== undefined && (typeof data.plotFn !== 'string' || data.plotFn.length > 2048)) return false;
+  if (data.movableLine !== undefined) {
+    const ml = data.movableLine;
+    if (!ml || typeof ml !== 'object' || typeof ml.active !== 'boolean' ||
+      typeof ml.m !== 'number' || !Number.isFinite(ml.m) ||
+      typeof ml.b !== 'number' || !Number.isFinite(ml.b) ||
+      (ml.showResiduals !== undefined && typeof ml.showResiduals !== 'boolean')) return false;
+  }
+  return true;
 }
 
 function references(node, names) {
@@ -210,7 +225,7 @@ const scalar = value => numeric(value) && Number.isFinite(real(value)) ? real(va
 
 export function dataModel(data, variables) {
   const items = key => variables[data[key]]?.type === 'list' ? variables[data[key]].items : [];
-  const y = items('y'), frequency = items('frequency');
+  const y = items('y'), frequency = items('frequency'), groupList = data.groupBy ? items('groupBy') : [];
   const vertical = !data.x && y.length > 0 && ['auto', 'dot'].includes(data.type) &&
     y.every(value => typeof scalar(value) !== 'string');
   const x = vertical ? y : items('x');
@@ -227,7 +242,9 @@ export function dataModel(data, variables) {
       continue;
     }
     if (!count || a === null || (paired && (typeof a !== 'number' || typeof b !== 'number'))) continue;
-    rows.push({ x: a, y: b, count, row: index + 1 });
+    const rawGroup = groupList[index] ? scalar(groupList[index]) : null;
+    const group = rawGroup !== null ? String(rawGroup) : '';
+    rows.push({ x: a, y: b, count, row: index + 1, ...(group ? { group } : {}) });
   }
   if (['bar', 'pie', 'dotchart'].includes(type)) {
     const categories = new Map();
@@ -251,7 +268,8 @@ export function dataModel(data, variables) {
     const slope = xy / xx, intercept = yMean - slope * xMean;
     const fit = Number.isFinite(slope) && Number.isFinite(intercept) ? { slope, intercept } : null;
     if (type === 'residual' && !fit) throw new Error('A residual plot needs at least two distinct x-values');
-    return { type, fit, points: type === 'residual' ?
+    const groups = [...new Set(points.map(r => r.group).filter(Boolean))];
+    return { type, fit, groups, points: type === 'residual' ?
       points.map(row => ({ ...row, y: row.y - (slope * row.x + intercept) })) : points };
   }
 
@@ -261,12 +279,21 @@ export function dataModel(data, variables) {
   const sum = rows.reduce((total, row) => total + row.x * (row.count / n), 0);
   const sd = n > 1 ? Math.sqrt(rows.reduce((total, row) => total + row.count * (row.x - sum) ** 2, 0) / (n - 1)) : 0;
   if (type === 'histogram') {
-    const start = low === high ? low - 0.5 : low;
-    const width = low === high ? 1 : (high - low) / data.bins;
+    const customWidth = typeof data.binWidth === 'number' && data.binWidth > 0 ? data.binWidth : null;
+    const width = customWidth ?? (low === high ? 1 : (high - low) / data.bins);
+    const align = typeof data.binAlign === 'number' ? data.binAlign : null;
+    const start = align !== null
+      ? align + Math.floor((low - align) / width) * width
+      : (low === high ? low - 0.5 : low);
     if (!Number.isFinite(width) || width <= 0 || start + width === start) throw new Error('Histogram range is outside numeric precision');
-    const bins = Array.from({ length: low === high ? 1 : data.bins }, (_, index) =>
-      ({ x: start + index * width, count: 0 }));
-    for (const row of rows) bins[Math.min(bins.length - 1, Math.floor((row.x - start) / width))].count += row.count;
+    const binCount = customWidth
+      ? Math.min(60, Math.max(1, Math.floor((high - start) / width) + 1))
+      : (low === high ? 1 : data.bins);
+    const bins = Array.from({ length: binCount }, (_, index) => ({ x: start + index * width, count: 0 }));
+    for (const row of rows) {
+      const idx = Math.max(0, Math.min(bins.length - 1, Math.floor((row.x - start) / width)));
+      bins[idx].count += row.count;
+    }
     const height = count => data.scale === 'percent' ? 100 * count / n : data.scale === 'density' ? count / n / width : count;
     return { type, width, bins: bins.map(bin => ({ ...bin, y: height(bin.count) })), mean: sum, sd,
       densityScale: height(n) * width };
@@ -280,7 +307,8 @@ export function dataModel(data, variables) {
     const half = Math.floor(n / 2);
     const q1 = half ? middle(0, half) : low, q3 = half ? middle(n - half, half) : high;
     const iqr = q3 - q1;
-    const inside = row => type === 'box' || (row.x >= q1 - 1.5 * iqr && row.x <= q3 + 1.5 * iqr);
+    const showOutliers = data.outliers !== undefined ? data.outliers : type === 'modified';
+    const inside = row => !showOutliers || (row.x >= q1 - 1.5 * iqr && row.x <= q3 + 1.5 * iqr);
     return { type, box: [rows.find(inside).x, q1, middle(0, n), q3, rows.findLast(inside).x],
       points: rows.filter(row => !inside(row)) };
   }
