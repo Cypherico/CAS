@@ -50,7 +50,26 @@ const sheet = createSheet($('sheet-page'), value => dispatch({ type: 'sheet', sh
   });
 const dataPage = createDataWorkspace($('data-page'), data => dispatch({ type: 'data', data }));
 const onSheet = () => Boolean(pageOf(state).sheet);
-const python = createPythonWorkspace($('python-page'), source => dispatch({ type: 'python', source }));
+const python = createPythonWorkspace($('python-page'), source => dispatch({ type: 'python', source }), () => {
+  const problem = problemOf(state);
+  const vars = linkedData().variables;
+  const modules = {};
+  for (const [idx, pg] of problem.pages.entries()) {
+    if (pg.python && idx !== state.page) {
+      try { modules['page' + (idx + 1)] = compilePython(pg.python); } catch {}
+    }
+  }
+  return {
+    casVariables: vars,
+    modules,
+    onStoreList: (name, arr) => {
+      const listVal = { type: 'list', items: arr.map(v => ({ type: 'approximate', value: v })) };
+      const problems = state.document.problems.map((pr, i) =>
+        i === state.problem ? { ...pr, variables: { ...pr.variables, [name]: listVal } } : pr);
+      dispatch({ type: 'loadDocument', document: { ...state.document, problems }, problem: state.problem, page: state.page });
+    },
+  };
+});
 const onPython = () => Boolean(pageOf(state).python);
 const notesPage = createNotesWorkspace($('notes-page'), {
   update: (notes, variables) => dispatch({ type: 'notes', notes, variables }),
@@ -117,6 +136,19 @@ const pythonMenu = () => python.shell ? [{
     { label: 'Run', action: 'python:run' },
     { label: 'Check Syntax & Save', action: 'python:check' },
     { label: 'Go to Shell', action: 'python:shell' },
+  ],
+}, {
+  label: 'Builtins', items: [
+    ...['print(', 'input(', 'range(', 'len(', 'min(', 'max(', 'sum(', 'sorted('].map(call => ({ label: call + '…)', action: 'python-emit:' + call })),
+  ],
+}, {
+  label: 'Modules', items: [
+    { label: 'import math', action: 'python-emit:import math\n' },
+    { label: 'import random', action: 'python-emit:import random\n' },
+    { label: 'import cmath', action: 'python-emit:import cmath\n' },
+    { label: 'import ti_plotlib as plt', action: 'python-emit:import ti_plotlib as plt\n' },
+    { label: 'import ti_draw', action: 'python-emit:import ti_draw\n' },
+    { label: 'import ti_system', action: 'python-emit:import ti_system\n' },
   ],
 }];
 
@@ -1004,6 +1036,7 @@ function named(action) {
     return;
   }
   if (onPython() && action.startsWith('python:')) { python.action(action.slice(7)); return; }
+  if (onPython() && action.startsWith('python-emit:')) { python.insert(action.slice(12)); return; }
   if (onNotes() && action.startsWith('notes:')) { notesPage.action(action.slice(6)); return; }
   if (onGeometry() && action.startsWith('geometry:')) { geometryPage.action(action.slice(9)); return; }
   if (onWidget() && action.startsWith('widget:')) { widgetPage.action(action.slice(7)); return; }

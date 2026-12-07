@@ -1,6 +1,6 @@
 import { compilePython, createPythonSession } from './python.mjs';
 
-export function createPythonWorkspace(root, update) {
+export function createPythonWorkspace(root, update, bridge = null) {
   const editor = root.querySelector('textarea');
   const editorPane = root.querySelector('.python-editor');
   const shellPane = root.querySelector('.python-shell');
@@ -9,7 +9,92 @@ export function createPythonWorkspace(root, update) {
   const status = root.querySelector('[role="status"]');
   const editorButton = root.querySelector('[data-python="editor"]');
   const shellButton = root.querySelector('[data-python="shell"]');
+  let canvas = shellPane.querySelector('canvas.python-canvas');
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.className = 'python-canvas';
+    canvas.width = 360;
+    canvas.height = 240;
+    canvas.hidden = true;
+    shellPane.insertBefore(canvas, consoleOutput);
+  }
   let active, runtime, showShell = false;
+
+  function makeSession() {
+    const opts = bridge ? bridge() : {};
+    return createPythonSession(opts);
+  }
+
+  function renderCanvas(plotCommands = [], drawCommands = []) {
+    if (!plotCommands.length && !drawCommands.length) return;
+    canvas.hidden = false;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const W = canvas.width, H = canvas.height;
+    if (plotCommands.some(c => c.cmd === 'cls') || drawCommands.some(c => c.cmd === 'clear') || plotCommands.length) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+    }
+    let xmin = -10, xmax = 10, ymin = -10, ymax = 10;
+    let color = '#195e75', lineWidth = 1.5;
+    let showAxes = true, titleText = '', xLabel = '', yLabel = '';
+    for (const c of plotCommands) {
+      if (c.cmd === 'window') [xmin, xmax, ymin, ymax] = c.args;
+      if (c.cmd === 'axes') showAxes = c.args[0] !== 'off';
+      if (c.cmd === 'title') titleText = c.args[0];
+      if (c.cmd === 'labels') [xLabel, yLabel] = c.args;
+    }
+    if (plotCommands.length) {
+      const pad = 28;
+      const px = x => pad + (W - 2 * pad) * (x - xmin) / Math.max(1e-9, xmax - xmin);
+      const py = y => H - pad - (H - 2 * pad) * (y - ymin) / Math.max(1e-9, ymax - ymin);
+      if (showAxes) {
+        ctx.strokeStyle = '#9aa5b1';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (ymin <= 0 && ymax >= 0) { ctx.moveTo(pad, py(0)); ctx.lineTo(W - pad, py(0)); }
+        if (xmin <= 0 && xmax >= 0) { ctx.moveTo(px(0), pad); ctx.lineTo(px(0), H - pad); }
+        ctx.strokeRect(pad, pad, W - 2 * pad, H - 2 * pad);
+        ctx.stroke();
+      }
+      if (titleText) { ctx.fillStyle = '#223038'; ctx.font = '12px system-ui'; ctx.fillText(titleText, W / 2 - ctx.measureText(titleText).width / 2, 16); }
+      if (xLabel) { ctx.fillStyle = '#546773'; ctx.font = '11px system-ui'; ctx.fillText(xLabel, W / 2 - ctx.measureText(xLabel).width / 2, H - 6); }
+      if (yLabel) { ctx.fillStyle = '#546773'; ctx.font = '11px system-ui'; ctx.fillText(yLabel, 6, 16); }
+      for (const c of plotCommands) {
+        if (c.cmd === 'color') color = 'rgb(' + c.args.join(',') + ')';
+        if (c.cmd === 'pen') lineWidth = c.args[0] === 'thick' ? 3 : c.args[0] === 'medium' ? 2 : 1.5;
+        if (c.cmd === 'line') {
+          ctx.strokeStyle = color; ctx.lineWidth = lineWidth;
+          ctx.beginPath(); ctx.moveTo(px(c.args[0]), py(c.args[1])); ctx.lineTo(px(c.args[2]), py(c.args[3])); ctx.stroke();
+        }
+        if (c.cmd === 'plot' || c.cmd === 'scatter') {
+          const [xs, ys] = c.args;
+          ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = lineWidth;
+          if (c.cmd === 'plot' && xs.length > 1) {
+            ctx.beginPath();
+            xs.forEach((xv, i) => { const x0 = px(xv), y0 = py(ys[i] ?? 0); if (i === 0) ctx.moveTo(x0, y0); else ctx.lineTo(x0, y0); });
+            ctx.stroke();
+          }
+          xs.forEach((xv, i) => { ctx.beginPath(); ctx.arc(px(xv), py(ys[i] ?? 0), 3, 0, Math.PI * 2); ctx.fill(); });
+        }
+        if (c.cmd === 'text_at') {
+          ctx.fillStyle = color; ctx.font = '12px system-ui';
+          ctx.fillText(c.args[1], pad + 6, pad + 14 + (c.args[0] - 1) * 16);
+        }
+      }
+    }
+    for (const c of drawCommands) {
+      if (c.cmd === 'set_color') color = 'rgb(' + c.args.join(',') + ')';
+      if (c.cmd === 'set_pen') lineWidth = c.args[0] === 'thick' ? 3 : c.args[0] === 'medium' ? 2 : 1.5;
+      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = lineWidth;
+      if (c.cmd === 'draw_line') { ctx.beginPath(); ctx.moveTo(c.args[0], c.args[1]); ctx.lineTo(c.args[2], c.args[3]); ctx.stroke(); }
+      if (c.cmd === 'draw_rect') ctx.strokeRect(...c.args);
+      if (c.cmd === 'fill_rect') ctx.fillRect(...c.args);
+      if (c.cmd === 'draw_circle') { ctx.beginPath(); ctx.arc(c.args[0], c.args[1], c.args[2], 0, Math.PI * 2); ctx.stroke(); }
+      if (c.cmd === 'fill_circle') { ctx.beginPath(); ctx.arc(c.args[0], c.args[1], c.args[2], 0, Math.PI * 2); ctx.fill(); }
+      if (c.cmd === 'draw_text') { ctx.font = '13px system-ui'; ctx.fillText(c.args[2], c.args[0], c.args[1]); }
+    }
+  }
 
   function append(text) {
     consoleOutput.textContent = (consoleOutput.textContent + text).slice(-48000);
@@ -31,17 +116,18 @@ export function createPythonWorkspace(root, update) {
 
   function writeResult(result) {
     append(result.output);
+    renderCanvas(result.plotCommands, result.drawCommands);
     if (result.error) append(result.error.name + ': ' + location(result.error) + '\n');
   }
 
   function action(name) {
     if (name === 'editor' || name === 'shell') { view(name === 'shell'); focus(); return; }
-    if (name === 'clear') { consoleOutput.textContent = ''; return; }
-    if (name === 'reset') { runtime = createPythonSession(); consoleOutput.textContent = ''; return; }
+    if (name === 'clear') { consoleOutput.textContent = ''; canvas.hidden = true; return; }
+    if (name === 'reset') { runtime = makeSession(); consoleOutput.textContent = ''; canvas.hidden = true; return; }
     if (!['run', 'check'].includes(name)) return;
     let program;
     status.textContent = '';
-    try { program = compilePython(editor.value); }
+    try { program = compilePython(editor.value, { modules: Object.keys(bridge?.()?.modules ?? {}) }); }
     catch (error) {
       view(false);
       status.textContent = 'SyntaxError: ' + location(error);
@@ -52,7 +138,8 @@ export function createPythonWorkspace(root, update) {
       return;
     }
     if (name === 'check') { status.textContent = 'Syntax checked. Program saved in the document.'; return; }
-    runtime = createPythonSession();
+    runtime = makeSession();
+    canvas.hidden = true;
     view(true);
     writeResult(runtime.run(program));
     focus();

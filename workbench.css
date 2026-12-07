@@ -531,3 +531,5 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 .sheet-function-table table { width: 100%; border-collapse: collapse; }
 .sheet-function-table th, .sheet-function-table td { border-bottom: 1px solid #d5dbe0; border-right: 1px solid #d5dbe0; padding: 4px 6px; text-align: left; }
 .sheet-function-table input { width: 100%; border: 0; background: #fff; font: inherit; padding: 1px 3px; }
+
+.python-canvas { border: 1px solid #c5cbd1; background: #fff; border-radius: 4px; margin-bottom: 8px; max-width: 100%; height: auto; }

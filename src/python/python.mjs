@@ -53,17 +53,20 @@ function expression(parts) {
     else if (['True', 'False', 'None'].includes(token)) node = ['value', token === 'None' ? null : token === 'True'];
     else if (token && nameOk(token)) node = ['name', token];
     else throw new SyntaxError('Expected an expression');
-    if (node[0] === 'name' && parts[i] === '.') {
-      i++;
-      const member = parts[i++];
-      if (!math.has(member)) throw new SyntaxError('Unsupported math member');
-      node = ['member', node[1], member];
-    }
-    if (['member', 'name'].includes(node[0]) && parts[i] === '(') { i++; node = ['call', node, series(')')]; }
-    while (parts[i] === '[') {
-      i++;
-      node = ['index', node, read(0)];
-      need(']');
+    while (parts[i] === '.' || parts[i] === '[' || (['member', 'name'].includes(node[0]) && parts[i] === '(')) {
+      if (parts[i] === '.') {
+        i++;
+        const member = parts[i++];
+        if (!nameOk(member)) throw new SyntaxError('Expected attribute name');
+        node = ['member', node, member];
+      } else if (parts[i] === '(') {
+        i++;
+        node = ['call', node, series(')')];
+      } else {
+        i++;
+        node = ['index', node, read(0)];
+        need(']');
+      }
     }
     while (priorities.has(parts[i]) && priorities.get(parts[i]) >= min) {
       const op = parts[i++], precedence = priorities.get(op);
@@ -79,7 +82,9 @@ function expression(parts) {
   return ast;
 }
 
-export function compilePython(source) {
+const builtinModuleNames = new Set(['math', 'random', 'cmath', 'ti_plotlib', 'ti_draw', 'ti_system']);
+export function compilePython(source, compileOptions = {}) {
+  const allowedModules = new Set([...builtinModuleNames, ...(compileOptions.modules ?? [])]);
   if (typeof source !== 'string' || source.length > 16000) throw new SyntaxError('Program exceeds 16,000 characters');
   const lines = source.split(/\r?\n/).map((text, index) => ({
     text: text.trimEnd(), line: index + 1, indent: text.match(/^ */)[0].length,
@@ -128,13 +133,18 @@ export function compilePython(source) {
         } else if (first === 'return' && context.fn) statement = ['return', p.length > 1 ? expression(p.slice(1)) : ['value', null]];
         else if (first === 'pass' && p.length === 1) statement = ['pass'];
         else if (context.loop && ['break', 'continue'].includes(first) && p.length === 1) statement = [first];
-        else if (first === 'import' && second === 'math' && p.length === 2) statement = ['module'];
-        else if (first === 'from' && second === 'math' && third === 'import') {
-          const imports = p.length === 4 && p[3] === '*' ? [...math.keys()].flatMap((name, i) => i ? [',', name] : [name]) : p.slice(3);
-          if (!imports.length || imports.some((item, i) => i % 2 ? item !== ',' : !math.has(item)) || imports.length % 2 !== 1) {
-            throw new SyntaxError('Select supported names from math');
+        else if (first === 'import' && allowedModules.has(second) && (p.length === 2 || (p.length === 4 && third === 'as' && nameOk(p[3])))) {
+          statement = ['import_mod', second, p.length === 4 ? p[3] : second];
+        } else if (first === 'from' && allowedModules.has(second) && third === 'import') {
+          const imports = p.slice(3);
+          if (p.length === 4 && p[3] === '*') {
+            statement = ['from_import', second, '*'];
+          } else {
+            if (!imports.length || imports.some((item, i) => i % 2 ? item !== ',' : !nameOk(item)) || imports.length % 2 !== 1) {
+              throw new SyntaxError('Select valid names to import from ' + second);
+            }
+            statement = ['from_import', second, imports.filter((_, i) => i % 2 === 0)];
           }
-          statement = ['math', imports.filter((_, i) => i % 2 === 0)];
         } else if (nameOk(first) && ['=', '+=', '-=', '*=', '/='].includes(second)) {
           const value = expression(p.slice(2));
           statement = ['assign', first, second === '=' ? value : ['binary', second[0], ['name', first], value]];
@@ -210,14 +220,128 @@ function equal(a, b, depth = 0) {
   return a === b;
 }
 
-export function createPythonSession() {
+export function createPythonSession(options = {}) {
   let output = '';
+  let plotCommands = [];
+  let drawCommands = [];
+  let rngState = 123456789;
+  const nextRand = () => {
+    rngState = (1664525 * rngState + 1013904223) >>> 0;
+    return rngState / 4294967296;
+  };
   const globals = new Map();
+
+  const randomMod = new Map(Object.entries({
+    random: () => nextRand(),
+    seed: (s = 123456789) => { rngState = Math.trunc(number(s)) >>> 0; return null; },
+    uniform: (a, b) => number(a) + (number(b) - number(a)) * nextRand(),
+    randint: (a, b) => {
+      const lo = integer(a), hi = integer(b);
+      if (hi < lo) throw new RangeError('empty range for randint');
+      return lo + Math.floor(nextRand() * (hi - lo + 1));
+    },
+    randrange: (...args) => {
+      const [start, stop, step = 1] = (args.length === 1 ? [0, ...args] : args).map(integer);
+      const count = Math.max(0, Math.ceil((stop - start) / step));
+      if (!count) throw new RangeError('empty range for randrange');
+      return start + Math.floor(nextRand() * count) * step;
+    },
+    choice: seq => {
+      if ((!Array.isArray(seq) && typeof seq !== 'string') || !seq.length) throw new RangeError('Cannot choose from an empty sequence');
+      return seq[Math.floor(nextRand() * seq.length)];
+    },
+  }));
+
+  const cmathMod = new Map([
+    ...math.entries(),
+    ['phase', x => number(x) < 0 ? Math.PI : 0],
+    ['polar', x => { const v = number(x); return [Math.abs(v), v < 0 ? Math.PI : 0]; }],
+    ['rect', (r, phi) => number(r) * Math.cos(number(phi))],
+  ]);
+
+  const tiPlotlib = new Map(Object.entries({
+    cls: () => { plotCommands = [{ cmd: 'cls' }]; return null; },
+    window: (xmin, xmax, ymin, ymax) => { plotCommands.push({ cmd: 'window', args: [number(xmin), number(xmax), number(ymin), number(ymax)] }); return null; },
+    auto_window: (xs, ys) => {
+      if (!Array.isArray(xs) || !Array.isArray(ys) || !xs.length || !ys.length) return null;
+      const xVals = xs.map(number), yVals = ys.map(number);
+      const xmin = Math.min(...xVals), xmax = Math.max(...xVals), ymin = Math.min(...yVals), ymax = Math.max(...yVals);
+      const dx = (xmax - xmin) || 2, dy = (ymax - ymin) || 2;
+      plotCommands.push({ cmd: 'window', args: [xmin - dx * 0.1, xmax + dx * 0.1, ymin - dy * 0.1, ymax + dy * 0.1] });
+      return null;
+    },
+    axes: (mode = 'on') => { plotCommands.push({ cmd: 'axes', args: [String(mode)] }); return null; },
+    grid: (xs = 1, ys = 1, style = 'solid') => { plotCommands.push({ cmd: 'grid', args: [number(xs), number(ys), String(style)] }); return null; },
+    color: (r, g, b) => { plotCommands.push({ cmd: 'color', args: [integer(r), integer(g), integer(b)] }); return null; },
+    pen: (size = 'thin', style = 'solid') => { plotCommands.push({ cmd: 'pen', args: [String(size), String(style)] }); return null; },
+    plot: (x, y, mark = 'o') => {
+      const xs = Array.isArray(x) ? x.map(number) : [number(x)];
+      const ys = Array.isArray(y) ? y.map(number) : [number(y)];
+      plotCommands.push({ cmd: 'plot', args: [xs, ys, String(mark)] });
+      return null;
+    },
+    scatter: (x, y, mark = 'o') => {
+      const xs = Array.isArray(x) ? x.map(number) : [number(x)];
+      const ys = Array.isArray(y) ? y.map(number) : [number(y)];
+      plotCommands.push({ cmd: 'scatter', args: [xs, ys, String(mark)] });
+      return null;
+    },
+    line: (x1, y1, x2, y2, mode = 'default') => { plotCommands.push({ cmd: 'line', args: [number(x1), number(y1), number(x2), number(y2), String(mode)] }); return null; },
+    text_at: (row, text, align = 'left') => { plotCommands.push({ cmd: 'text_at', args: [integer(row), String(text), String(align)] }); return null; },
+    title: text => { plotCommands.push({ cmd: 'title', args: [String(text)] }); return null; },
+    labels: (xl, yl) => { plotCommands.push({ cmd: 'labels', args: [String(xl), String(yl)] }); return null; },
+    show_plot: () => { plotCommands.push({ cmd: 'show_plot' }); return null; },
+  }));
+
+  const tiDraw = new Map(Object.entries({
+    clear: () => { drawCommands = [{ cmd: 'clear' }]; return null; },
+    set_color: (r, g, b) => { drawCommands.push({ cmd: 'set_color', args: [integer(r), integer(g), integer(b)] }); return null; },
+    set_pen: (size = 'thin', style = 'solid') => { drawCommands.push({ cmd: 'set_pen', args: [String(size), String(style)] }); return null; },
+    draw_line: (x1, y1, x2, y2) => { drawCommands.push({ cmd: 'draw_line', args: [number(x1), number(y1), number(x2), number(y2)] }); return null; },
+    draw_rect: (x, y, w, h) => { drawCommands.push({ cmd: 'draw_rect', args: [number(x), number(y), number(w), number(h)] }); return null; },
+    fill_rect: (x, y, w, h) => { drawCommands.push({ cmd: 'fill_rect', args: [number(x), number(y), number(w), number(h)] }); return null; },
+    draw_circle: (x, y, r) => { drawCommands.push({ cmd: 'draw_circle', args: [number(x), number(y), number(r)] }); return null; },
+    fill_circle: (x, y, r) => { drawCommands.push({ cmd: 'fill_circle', args: [number(x), number(y), number(r)] }); return null; },
+    draw_text: (x, y, text) => { drawCommands.push({ cmd: 'draw_text', args: [number(x), number(y), String(text)] }); return null; },
+  }));
+
+  const tiSystem = new Map(Object.entries({
+    disp_clr: () => { output = ''; return null; },
+    disp_at: (row, text) => { output += '[' + integer(row) + '] ' + String(text) + '\n'; return null; },
+    recall_list: name => {
+      const v = options.casVariables?.[String(name)];
+      if (!v || v.type !== 'list') throw new ReferenceError("CAS list '" + name + "' not found");
+      return v.items.map(item => Number(item.value ?? 0));
+    },
+    store_list: (name, values) => {
+      if (!Array.isArray(values)) throw new TypeError('Expected a list');
+      options.onStoreList?.(String(name), values.map(number));
+      return null;
+    },
+  }));
+
+  const builtinModules = new Map([
+    ['math', math],
+    ['random', randomMod],
+    ['cmath', cmathMod],
+    ['ti_plotlib', tiPlotlib],
+    ['ti_draw', tiDraw],
+    ['ti_system', tiSystem],
+  ]);
+
   const builtins = new Map(Object.entries({
     print(...args) {
       output += args.map(repr).join(' ') + '\n';
       if (output.length > 32000) throw new RangeError('Output limit reached');
       return null;
+    },
+    input(prompt = '') {
+      const p = prompt === undefined ? '' : String(prompt);
+      if (p) output += p;
+      const res = options.onInput ? options.onInput(p) : (globalThis.prompt?.(p) ?? '');
+      const text = res === null || res === undefined ? '' : String(res);
+      output += text + '\n';
+      return text;
     },
     range(...args) {
       if (!args.length || args.length > 3) throw new TypeError('range expects one to three arguments');
@@ -235,6 +359,29 @@ export function createPythonSession() {
     int: value => typeof value === 'string' && /^[+-]?\d+$/.test(value.trim()) ? Number(value) : Math.trunc(number(value)),
     float: value => typeof value === 'string' && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim()) ? Number(value) : number(value),
     str: repr,
+    bool: truth,
+    list: value => Array.isArray(value) ? [...value] : typeof value === 'string' ? [...value] : (() => { throw new TypeError('Expected an iterable'); })(),
+    type: value => Array.isArray(value) ? 'list' : typeof value === 'string' ? 'str' : typeof value === 'boolean' ? 'bool' : value === null ? 'NoneType' : Number.isInteger(value) ? 'int' : 'float',
+    round: (val, digits = 0) => { const f = 10 ** integer(digits); return Math.round(number(val) * f) / f; },
+    min: (...args) => { const arr = args.length === 1 && Array.isArray(args[0]) ? args[0] : args; if (!arr.length) throw new RangeError('min() arg is empty'); return Math.min(...arr.map(number)); },
+    max: (...args) => { const arr = args.length === 1 && Array.isArray(args[0]) ? args[0] : args; if (!arr.length) throw new RangeError('max() arg is empty'); return Math.max(...arr.map(number)); },
+    sorted: (arr, rev = false) => {
+      if (!Array.isArray(arr)) throw new TypeError('Expected a list');
+      const copy = [...arr].sort((a, b) => typeof a === 'string' && typeof b === 'string' ? a.localeCompare(b) : number(a) - number(b));
+      return truth(rev) ? copy.reverse() : copy;
+    },
+    enumerate: (arr, start = 0) => {
+      if (!Array.isArray(arr) && typeof arr !== 'string') throw new TypeError('Expected an iterable');
+      const s = integer(start);
+      return [...arr].map((v, i) => [s + i, v]);
+    },
+    zip: (...iters) => {
+      if (!iters.length) return [];
+      const len = Math.min(...iters.map(it => it.length ?? 0));
+      return Array.from({ length: len }, (_, i) => iters.map(it => it[i]));
+    },
+    chr: code => String.fromCharCode(integer(code)),
+    ord: ch => { if (typeof ch !== 'string' || ch.length !== 1) throw new TypeError('ord() expected a character'); return ch.charCodeAt(0); },
     sum(values) {
       if (!Array.isArray(values)) throw new TypeError('Expected a list');
       return values.reduce((sum, value) => sum + number(value), 0);
@@ -250,9 +397,35 @@ export function createPythonSession() {
     if (builtins.has(key)) return builtins.get(key);
     throw new ReferenceError("name '" + key + "' is not defined");
   }
-  function member(scope, key, attribute) {
-    if (find(scope, key) !== math) throw new TypeError('Expected the math module');
-    return math.get(attribute);
+  function member(scope, targetNode, attribute) {
+    const target = targetNode[0] === 'name' ? find(scope, targetNode[1]) : value(targetNode, scope);
+    if (target instanceof Map) {
+      if (!target.has(attribute)) throw new ReferenceError("module has no attribute '" + attribute + "'");
+      return target.get(attribute);
+    }
+    if (Array.isArray(target)) {
+      if (attribute === 'append') return item => { target.push(item); return null; };
+      if (attribute === 'pop') return (idx = -1) => {
+        if (!target.length) throw new RangeError('pop from empty list');
+        const i = integer(idx) < 0 ? target.length + integer(idx) : integer(idx);
+        if (i < 0 || i >= target.length) throw new RangeError('pop index out of range');
+        return target.splice(i, 1)[0];
+      };
+      if (attribute === 'clear') return () => { target.length = 0; return null; };
+      if (attribute === 'reverse') return () => { target.reverse(); return null; };
+      if (attribute === 'sort') return () => { target.sort((a, b) => typeof a === 'string' && typeof b === 'string' ? a.localeCompare(b) : number(a) - number(b)); return null; };
+      if (attribute === 'count') return item => target.filter(x => equal(x, item)).length;
+      if (attribute === 'index') return item => { const i = target.findIndex(x => equal(x, item)); if (i < 0) throw new RangeError('value not in list'); return i; };
+    }
+    if (typeof target === 'string') {
+      if (attribute === 'upper') return () => target.toUpperCase();
+      if (attribute === 'lower') return () => target.toLowerCase();
+      if (attribute === 'strip') return () => target.trim();
+      if (attribute === 'split') return (sep = null) => sep === null ? target.trim().split(/\s+/).filter(Boolean) : target.split(String(sep));
+      if (attribute === 'replace') return (a, b) => target.split(String(a)).join(String(b));
+      if (attribute === 'join') return items => { if (!Array.isArray(items)) throw new TypeError('Expected a list'); return items.map(String).join(target); };
+    }
+    throw new TypeError("'" + typeof target + "' object has no attribute '" + attribute + "'");
   }
   function value(node, scope) {
     step();
@@ -261,7 +434,7 @@ export function createPythonSession() {
       case 'value': return bounded(a);
       case 'name': {
         const result = find(scope, a);
-        if (typeof result === 'function' || result === math) throw new TypeError('Expected a scalar or list value');
+        if (typeof result === 'function' || result instanceof Map) throw new TypeError('Expected a scalar or list value');
         return result;
       }
       case 'list': return bounded(a.map(item => value(item, scope)));
@@ -319,8 +492,29 @@ export function createPythonSession() {
         step();
         if (scope.size > 256) throw new RangeError('Variable limit reached');
         if (kind === 'assign') scope.set(a, value(b, scope));
-        else if (kind === 'module') scope.set('math', math);
-        else if (kind === 'math') for (const name of a) scope.set(name, math.get(name));
+        else if (kind === 'import_mod') {
+          if (builtinModules.has(a)) scope.set(b, builtinModules.get(a));
+          else if (options.modules?.[a]) {
+            const modScope = new Map();
+            execute(options.modules[a], modScope);
+            scope.set(b, modScope);
+          } else throw new ReferenceError("No module named '" + a + "'");
+        } else if (kind === 'from_import') {
+          let mod = builtinModules.get(a);
+          if (!mod && options.modules?.[a]) {
+            mod = new Map();
+            execute(options.modules[a], mod);
+          }
+          if (!mod) throw new ReferenceError("No module named '" + a + "'");
+          if (b === '*') {
+            for (const [k, v] of mod.entries()) scope.set(k, v);
+          } else {
+            for (const name of b) {
+              if (!mod.has(name)) throw new ReferenceError("cannot import name '" + name + "' from '" + a + "'");
+              scope.set(name, mod.get(name));
+            }
+          }
+        }
         else if (kind === 'def') scope.set(a, (...args) => {
           if (args.length !== b.length) throw new TypeError(a + ' expects ' + b.length + ' arguments');
           return execute(c, new Map(b.map((name, i) => [name, args[i]])))?.value ?? null;
@@ -358,9 +552,13 @@ export function createPythonSession() {
   }
   return {
     run(program, shell = false) {
-      output = ''; remaining = 20000; depth = 0;
-      try { execute(program, globals, shell); return { output }; }
-      catch (error) { return { output: output.slice(0, 32000), error }; }
+      output = ''; plotCommands = []; drawCommands = []; remaining = 20000; depth = 0;
+      const extras = () => ({
+        ...(plotCommands.length ? { plotCommands } : {}),
+        ...(drawCommands.length ? { drawCommands } : {}),
+      });
+      try { execute(program, globals, shell); return { output, ...extras() }; }
+      catch (error) { return { output: output.slice(0, 32000), ...extras(), error }; }
     },
   };
 }
