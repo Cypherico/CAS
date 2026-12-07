@@ -1176,6 +1176,12 @@ function named(action) {
     case 'command': insertCommand(argument); break;
     case 'distribution': distributionWizard(argument); break;
     case 'graph': graph.openTool(argument); break;
+    case 'graph-entry': {
+      const current = pageOf(state).graph;
+      if (current?.entryHidden) dispatch({ type: 'graph', graph: { ...current, entryHidden: false } });
+      graph.entryMode?.(argument);
+      break;
+    }
     case 'zoom': {
       const current = pageOf(state).graph;
       const window = { ...current.window };

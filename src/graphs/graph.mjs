@@ -532,12 +532,27 @@ export function graphEntry(source) {
   const trimmed = source.trim();
   const polarMatch = /^r(?:\d*\s*\(\s*(?:θ|theta)\s*\))?\s*=\s*(.+)$/i.exec(trimmed);
   if (polarMatch) return { kind: 'polar', r: polarMatch[1] };
+  const seqMatch = /^u\d*\s*\(\s*n\s*\)\s*=\s*(.+)$/i.exec(trimmed);
+  if (seqMatch) return { kind: 'sequence', expr: seqMatch[1].trim() };
   const paramMatch = /^(?:x\d*\s*\(\s*t\s*\)\s*=\s*|x\s*=\s*)([^;]+);\s*(?:y\d*\s*\(\s*t\s*\)\s*=\s*|y\s*=\s*)(.+)$/i.exec(trimmed);
   if (paramMatch) return { kind: 'parametric', x: paramMatch[1].trim(), y: paramMatch[2].trim() };
   const paramFn = /^param\s*\(\s*([^,]+),\s*(.+)\)$/i.exec(trimmed);
   if (paramFn) return { kind: 'parametric', x: paramFn[1].trim(), y: paramFn[2].trim() };
   const odeMatch = /^(?:y\d*'|dy\s*\/\s*dx)\s*=\s*(.+)$/i.exec(trimmed);
   if (odeMatch) return { kind: 'slopefield', expr: odeMatch[1].trim() };
+  if (/=/.test(trimmed) && !/[<>≤≥≠]/.test(trimmed)) {
+    const eqIdx = trimmed.indexOf('=');
+    const lhs = trimmed.slice(0, eqIdx).trim();
+    const rhs = trimmed.slice(eqIdx + 1).trim();
+    const isSimpleY = /^(?:y\d*|f\d*\s*\(\s*x\s*\))$/i.test(lhs) && !/\by\b/i.test(rhs);
+    if (lhs && rhs && !isSimpleY) {
+      return { kind: 'relation', lhs, rhs, raw: trimmed };
+    }
+    if (isSimpleY) {
+      const rel = graphRelation(rhs);
+      return { kind: 'function', ...rel };
+    }
+  }
   const rel = graphRelation(trimmed);
   return { kind: rel.relation ? 'inequality' : 'function', ...rel };
 }
@@ -605,4 +620,215 @@ export function sampleSlopeField(odeSource, variables, settings, window, cols = 
     }
   }
   return segments;
+}
+
+export function sampleRelation(lhs, rhs, variables, settings, window, cols = 64, rows = 44) {
+  const diffSource = `(${lhs})-(${rhs})`;
+  const expr = graphExpression(diffSource, variables);
+  const args = { source: diffSource, forceApproximate: true, settings, variables: { ...variables } };
+  const dx = (window.xMax - window.xMin) / cols;
+  const dy = (window.yMax - window.yMin) / rows;
+  const grid = Array.from({ length: rows + 1 }, (_, j) => {
+    const y = window.yMin + j * dy;
+    args.variables.y = approximate(y);
+    return Array.from({ length: cols + 1 }, (__, i) => {
+      const x = window.xMin + i * dx;
+      args.variables.x = approximate(x);
+      try {
+        const res = calculate(args, [expr], true).result;
+        return numeric(res) ? real(res) : NaN;
+      } catch {
+        return NaN;
+      }
+    });
+  });
+
+  const segments = [];
+  const interp = (a, b, va, vb) => {
+    const d = vb - va;
+    if (!Number.isFinite(d) || Math.abs(d) < 1e-15) return (a + b) / 2;
+    return a + (-va / d) * (b - a);
+  };
+
+  for (let j = 0; j < rows; j++) {
+    const y0 = window.yMin + j * dy;
+    const y1 = y0 + dy;
+    for (let i = 0; i < cols; i++) {
+      const x0 = window.xMin + i * dx;
+      const x1 = x0 + dx;
+      const v00 = grid[j][i], v10 = grid[j][i + 1], v11 = grid[j + 1][i + 1], v01 = grid[j + 1][i];
+      if (![v00, v10, v11, v01].every(Number.isFinite)) continue;
+      const pts = [];
+      if ((v00 <= 0) !== (v10 <= 0)) pts.push({ x: interp(x0, x1, v00, v10), y: y0 });
+      if ((v10 <= 0) !== (v11 <= 0)) pts.push({ x: x1, y: interp(y0, y1, v10, v11) });
+      if ((v11 <= 0) !== (v01 <= 0)) pts.push({ x: interp(x1, x0, v11, v01), y: y1 });
+      if ((v01 <= 0) !== (v00 <= 0)) pts.push({ x: x0, y: interp(y1, y0, v01, v00) });
+      if (pts.length === 2) {
+        segments.push({ x1: pts[0].x, y1: pts[0].y, x2: pts[1].x, y2: pts[1].y });
+      } else if (pts.length === 4) {
+        segments.push({ x1: pts[0].x, y1: pts[0].y, x2: pts[1].x, y2: pts[1].y });
+        segments.push({ x1: pts[2].x, y1: pts[2].y, x2: pts[3].x, y2: pts[3].y });
+      }
+    }
+  }
+  return segments;
+}
+
+export function sampleSequence(exprSource, variables, settings, window) {
+  const expr = graphExpression(exprSource, variables);
+  const args = { source: exprSource, forceApproximate: true, settings, variables: { ...variables } };
+  const nStart = Math.max(1, Math.ceil(window.xMin));
+  const nEnd = Math.min(nStart + 100, Math.floor(window.xMax));
+  const points = [];
+  for (let n = nStart; n <= nEnd; n++) {
+    args.variables.n = approximate(n);
+    try {
+      const res = calculate(args, [expr], true).result;
+      if (numeric(res)) {
+        const y = real(res);
+        if (Number.isFinite(y)) points.push({ x: n, y });
+      }
+    } catch {}
+  }
+  return points;
+}
+
+export function analyzeConic(source, variables = {}, settings = {}) {
+  const entry = graphEntry(source);
+  let diffSource;
+  if (entry.kind === 'relation') diffSource = `(${entry.lhs})-(${entry.rhs})`;
+  else if (entry.kind === 'function') diffSource = `(${entry.boundary})-(y)`;
+  else throw new TypeError('Select a conic equation or quadratic function.');
+
+  const expr = graphExpression(diffSource, variables);
+  const evalAt = (x, y) => {
+    const res = calculate({
+      source: diffSource,
+      forceApproximate: true,
+      settings,
+      variables: { ...variables, x: approximate(x), y: approximate(y) },
+    }, [expr], true).result;
+    if (!numeric(res)) throw new TypeError('Equation is not numeric.');
+    return real(res);
+  };
+
+  const F0 = evalAt(0, 0);
+  const f10 = evalAt(1, 0), fm10 = evalAt(-1, 0);
+  const f01 = evalAt(0, 1), f0m1 = evalAt(0, -1);
+  const f11 = evalAt(1, 1);
+  const A = (f10 + fm10) / 2 - F0;
+  const D = (f10 - fm10) / 2;
+  const C = (f01 + f0m1) / 2 - F0;
+  const E = (f01 - f0m1) / 2;
+  const B = f11 - (A + C + D + E + F0);
+
+  const check21 = evalAt(2, 1);
+  const pred21 = 4 * A + 2 * B + C + 2 * D + E + F0;
+  if (Math.abs(check21 - pred21) > 1e-6 * (1 + Math.abs(pred21))) {
+    throw new TypeError('Expression is not a degree-2 conic section.');
+  }
+  if (Math.abs(B) > 1e-7) {
+    throw new TypeError('Rotated conics (xy term) are not supported.');
+  }
+
+  const eps = 1e-9;
+  const fmt = n => graphDisplay(Math.abs(n) < 1e-10 ? 0 : n, settings.graphDecimals ?? 3);
+
+  // Parabola: A == 0 or C == 0
+  if (Math.abs(A) < eps && Math.abs(C) > eps) {
+    // Cy^2 + Dx + Ey + F0 = 0 => x = (-C/D)(y + E/(2C))^2 + ...
+    if (Math.abs(D) < eps) throw new TypeError('Degenerate conic.');
+    const k = -E / (2 * C);
+    const h = (E * E / (4 * C) - F0) / D;
+    const p = -D / (4 * C);
+    const focus = { x: h + p, y: k };
+    const directrix = `x = ${fmt(h - p)}`;
+    return {
+      kind: 'Parabola',
+      vertex: { x: h, y: k },
+      foci: [focus],
+      directrix,
+      summary: `Parabola · Vertex (${fmt(h)}, ${fmt(k)}), Focus (${fmt(focus.x)}, ${fmt(focus.y)}), Directrix ${directrix}`,
+    };
+  }
+  if (Math.abs(C) < eps && Math.abs(A) > eps) {
+    // Ax^2 + Dx + Ey + F0 = 0 => y = (-A/E)(x + D/(2A))^2 + ...
+    if (Math.abs(E) < eps) throw new TypeError('Degenerate conic.');
+    const h = -D / (2 * A);
+    const k = (D * D / (4 * A) - F0) / E;
+    const p = -E / (4 * A);
+    const focus = { x: h, y: k + p };
+    const directrix = `y = ${fmt(k - p)}`;
+    return {
+      kind: 'Parabola',
+      vertex: { x: h, y: k },
+      foci: [focus],
+      directrix,
+      summary: `Parabola · Vertex (${fmt(h)}, ${fmt(k)}), Focus (${fmt(focus.x)}, ${fmt(focus.y)}), Directrix ${directrix}`,
+    };
+  }
+  if (Math.abs(A) < eps && Math.abs(C) < eps) {
+    throw new TypeError('Line is not a conic section.');
+  }
+
+  // Central conic: A(x - h)^2 + C(y - k)^2 = rhsVal
+  const h = -D / (2 * A);
+  const k = -E / (2 * C);
+  const rhsVal = A * h * h + C * k * k - F0;
+  if (Math.abs(rhsVal) < eps) throw new TypeError('Degenerate conic.');
+  const invA = rhsVal / A;
+  const invC = rhsVal / C;
+
+  if (invA > 0 && invC > 0) {
+    if (Math.abs(invA - invC) < 1e-7 * Math.max(invA, invC)) {
+      const r = Math.sqrt((invA + invC) / 2);
+      return {
+        kind: 'Circle',
+        center: { x: h, y: k },
+        radius: r,
+        foci: [{ x: h, y: k }],
+        vertices: [{ x: h + r, y: k }, { x: h - r, y: k }, { x: h, y: k + r }, { x: h, y: k - r }],
+        eccentricity: 0,
+        summary: `Circle · Center (${fmt(h)}, ${fmt(k)}), Radius ${fmt(r)}`,
+      };
+    }
+    const rx = Math.sqrt(invA), ry = Math.sqrt(invC);
+    const a = Math.max(rx, ry), b = Math.min(rx, ry);
+    const c = Math.sqrt(a * a - b * b);
+    const e = c / a;
+    const horiz = rx >= ry;
+    const foci = horiz ? [{ x: h - c, y: k }, { x: h + c, y: k }] : [{ x: h, y: k - c }, { x: h, y: k + c }];
+    const vertices = horiz ? [{ x: h - a, y: k }, { x: h + a, y: k }] : [{ x: h, y: k - a }, { x: h, y: k + a }];
+    return {
+      kind: 'Ellipse',
+      center: { x: h, y: k },
+      foci,
+      vertices,
+      eccentricity: e,
+      summary: `Ellipse · Center (${fmt(h)}, ${fmt(k)}), Foci (${fmt(foci[0].x)}, ${fmt(foci[0].y)}) & (${fmt(foci[1].x)}, ${fmt(foci[1].y)}), e = ${fmt(e)}`,
+    };
+  }
+
+  if (invA * invC < 0) {
+    const horiz = invA > 0;
+    const a = Math.sqrt(Math.abs(horiz ? invA : invC));
+    const b = Math.sqrt(Math.abs(horiz ? invC : invA));
+    const c = Math.sqrt(a * a + b * b);
+    const e = c / a;
+    const foci = horiz ? [{ x: h - c, y: k }, { x: h + c, y: k }] : [{ x: h, y: k - c }, { x: h, y: k + c }];
+    const vertices = horiz ? [{ x: h - a, y: k }, { x: h + a, y: k }] : [{ x: h, y: k - a }, { x: h, y: k + a }];
+    const slope = horiz ? b / a : a / b;
+    const asymptotes = `y = ${fmt(k)} ± ${fmt(slope)}(x - ${fmt(h)})`;
+    return {
+      kind: 'Hyperbola',
+      center: { x: h, y: k },
+      foci,
+      vertices,
+      eccentricity: e,
+      asymptotes,
+      summary: `Hyperbola · Center (${fmt(h)}, ${fmt(k)}), e = ${fmt(e)}, Asymptotes ${asymptotes}`,
+    };
+  }
+
+  throw new TypeError('Conic has no real points.');
 }

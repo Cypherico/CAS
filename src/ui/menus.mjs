@@ -179,7 +179,7 @@ export const graphAnalysis = [
   action('Zero', 'graph:zero', '1'), action('Minimum', 'graph:minimum', '2'),
   action('Maximum', 'graph:maximum', '3'), action('Intersection', 'graph:intersection', '4'),
   action('Inflection', 'graph:inflection', '5'), action('dy/dx', 'graph:slope', '6'),
-  action('Integral', 'graph:integral', '7'), action('Bounded Area', 'graph:area', '8'), unavailable('Analyze Conics', '9'),
+  action('Integral', 'graph:integral', '7'), action('Bounded Area', 'graph:area', '8'), action('Analyze Conics', 'graph:conics', '9'),
 ];
 export const graphMenu = graph => [
   group('Actions', [
@@ -189,14 +189,34 @@ export const graphMenu = graph => [
     group('Grid', [action('No Grid', 'graph-grid:none'), action('Lined Grid', 'graph-grid:lined'), action('Dotted Grid', 'graph-grid:dotted')], '2'),
     action(graph.entryHidden ? 'Show Entry Line' : 'Hide Entry Line', 'graph-toggle-entry', '3'),
   ], '2'),
-  group('Graph Entry/Edit', [action('Function', 'graph-entry', '1')], '3'),
+  group('Graph Entry/Edit', [
+    action('Function', 'graph-entry:function', '1'),
+    action('Relation', 'graph-entry:relation', '2'),
+    group('Equation Templates', [
+      action('Line (y = m·x + b)', 'graph-entry:line', '1'),
+      action('Parabola (y = a·(x-h)² + k)', 'graph-entry:parabola', '2'),
+      action('Circle ((x-h)² + (y-k)² = r²)', 'graph-entry:circle', '3'),
+      action('Ellipse ((x-h)²/a² + (y-k)²/b² = 1)', 'graph-entry:ellipse', '4'),
+      action('Hyperbola ((x-h)²/a² - (y-k)²/b² = 1)', 'graph-entry:hyperbola', '5'),
+    ], '3'),
+    action('Parametric', 'graph-entry:parametric', '4'),
+    action('Polar', 'graph-entry:polar', '5'),
+    action('Sequence', 'graph-entry:sequence', '6'),
+    action('Diff Eq (Slope Field)', 'graph-entry:diffeq', '7'),
+  ], '3'),
   group('Window / Zoom', graphSettings, '4'), group('Trace', [action('Graph Trace', 'graph-trace', '1')], '5'),
   group('Analyze Graph', graphAnalysis, '6'), group('Table', [action('Split-screen Table', 'graph-table', '1')], '7'),
   group('Geometry', [group('Points & Lines', [
-    unavailable('Point', '1'), unavailable('Point On', '2'), unavailable('Point by Coordinates', '3'),
-    unavailable('Intersection Point(s)', '4'), unavailable('Line', '5'), unavailable('Segment', '6'),
-    unavailable('Ray', '7'), action('Tangent', 'graph:tangent', '8'),
-    unavailable('Vector', '9'), unavailable('Circle Arc', 'A'),
+    action('Point', 'graph:geom-point', '1'),
+    action('Point On', 'graph:geom-point-on', '2'),
+    action('Point by Coordinates', 'graph:geom-point-coords', '3'),
+    action('Intersection Point(s)', 'graph:geom-intersect', '4'),
+    action('Line', 'graph:geom-line', '5'),
+    action('Segment', 'graph:geom-segment', '6'),
+    action('Ray', 'graph:geom-ray', '7'),
+    action('Tangent', 'graph:tangent', '8'),
+    action('Vector', 'graph:geom-vector', '9'),
+    action('Circle Arc', 'graph:geom-circle', 'A'),
   ], '1')], '8'), action('Settings…', 'settings', '9'),
 ];
 
