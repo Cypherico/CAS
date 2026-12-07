@@ -1,6 +1,6 @@
 import { hasInference, infer } from '../statistics/inference.mjs';
 import { statCalculation } from '../statistics/stat-calculations.mjs';
-import { hasNonlinearRegression } from '../statistics/nonlinear-regression.mjs';
+import { hasNonlinearRegression, nonlinearRegression } from '../statistics/nonlinear-regression.mjs';
 import { sheetStatistics, sheetAnalyses } from './sheet-stats.mjs';
 import { calculate, commands } from '../core/engine.mjs';
 import { parse } from '../core/parser.mjs';
@@ -69,6 +69,7 @@ export function validData(data) {
   if (!Number.isInteger(data.bins) || data.bins < 1 || data.bins > 40) return false;
   if (!['count', 'percent', 'density'].includes(data.scale)) return false;
   if (typeof data.fit !== 'boolean' || typeof data.density !== 'boolean') return false;
+  if (data.regression !== undefined && !['none', 'linear', 'quadratic', 'cubic', 'exponential', 'logarithmic', 'power', 'sinusoidal'].includes(data.regression)) return false;
   if (data.binWidth !== undefined && data.binWidth !== null &&
     (typeof data.binWidth !== 'number' || !Number.isFinite(data.binWidth) || data.binWidth <= 0)) return false;
   if (data.binAlign !== undefined && data.binAlign !== null &&
@@ -223,6 +224,58 @@ const median = values => {
 const scalar = value => numeric(value) && Number.isFinite(real(value)) ? real(value) :
   value?.type === 'string' ? value.value : null;
 
+
+export function fitRegressionOverlay(kind, points) {
+  if (!kind || kind === 'none' || !points || points.length < 2) return null;
+  const xs = list(points.map(p => approximate(p.x)));
+  const ys = list(points.map(p => approximate(p.y)));
+  const num = v => v ? real(v) : NaN;
+  const fmt = v => Number.isFinite(v) ? Number(v.toPrecision(4)) : '?';
+  if (kind === 'linear') {
+    const out = statCalculation('linregmx', [xs, ys]);
+    const m = num(out['stat.m']), b = num(out['stat.b']), r2 = num(out['stat.r2']);
+    if (!Number.isFinite(m) || !Number.isFinite(b)) return null;
+    return { kind, fn: x => m * x + b, r2, label: `y = ${fmt(m)}x + ${fmt(b)}` };
+  }
+  if (kind === 'quadratic' && points.length >= 3) {
+    const out = statCalculation('quadreg', [xs, ys]);
+    const a = num(out['stat.a']), b = num(out['stat.b']), c = num(out['stat.c']), r2 = num(out['stat.r2']);
+    if (![a, b, c].every(Number.isFinite)) return null;
+    return { kind, fn: x => a * x * x + b * x + c, r2, label: `y = ${fmt(a)}x² + ${fmt(b)}x + ${fmt(c)}` };
+  }
+  if (kind === 'cubic' && points.length >= 4) {
+    const out = statCalculation('cubicreg', [xs, ys]);
+    const a = num(out['stat.a']), b = num(out['stat.b']), c = num(out['stat.c']), d = num(out['stat.d']), r2 = num(out['stat.r2']);
+    if (![a, b, c, d].every(Number.isFinite)) return null;
+    return { kind, fn: x => ((a * x + b) * x + c) * x + d, r2, label: `y = ${fmt(a)}x³ + ${fmt(b)}x² + ${fmt(c)}x + ${fmt(d)}` };
+  }
+  if (kind === 'exponential') {
+    const out = statCalculation('expreg', [xs, ys]);
+    const a = num(out['stat.a']), b = num(out['stat.b']), r2 = num(out['stat.r2']);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+    return { kind, fn: x => a * (b ** x), r2, label: `y = ${fmt(a)} · ${fmt(b)}^x` };
+  }
+  if (kind === 'logarithmic') {
+    const out = statCalculation('lnreg', [xs, ys]);
+    const a = num(out['stat.a']), b = num(out['stat.b']), r2 = num(out['stat.r2']);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+    return { kind, fn: x => x > 0 ? a + b * Math.log(x) : NaN, r2, label: `y = ${fmt(a)} + ${fmt(b)}·ln(x)` };
+  }
+  if (kind === 'power') {
+    const out = statCalculation('powerreg', [xs, ys]);
+    const a = num(out['stat.a']), b = num(out['stat.b']), r2 = num(out['stat.r2']);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+    return { kind, fn: x => x > 0 ? a * (x ** b) : NaN, r2, label: `y = ${fmt(a)}·x^${fmt(b)}` };
+  }
+  if (kind === 'sinusoidal' && points.length >= 4) {
+    const out = nonlinearRegression('sinreg', [xs, ys]);
+    const a = num(out['stat.a']), b = num(out['stat.b']), c = num(out['stat.c']), d = num(out['stat.d']);
+    if (![a, b, c, d].every(Number.isFinite)) return null;
+    return { kind, fn: x => a * Math.sin(b * x + c) + d, r2: NaN, label: `y = ${fmt(a)}sin(${fmt(b)}x + ${fmt(c)}) + ${fmt(d)}` };
+  }
+  return null;
+}
+
 export function dataModel(data, variables) {
   const items = key => variables[data[key]]?.type === 'list' ? variables[data[key]].items : [];
   const y = items('y'), frequency = items('frequency'), groupList = data.groupBy ? items('groupBy') : [];
@@ -269,7 +322,11 @@ export function dataModel(data, variables) {
     const fit = Number.isFinite(slope) && Number.isFinite(intercept) ? { slope, intercept } : null;
     if (type === 'residual' && !fit) throw new Error('A residual plot needs at least two distinct x-values');
     const groups = [...new Set(points.map(r => r.group).filter(Boolean))];
-    return { type, fit, groups, points: type === 'residual' ?
+    let regression = null;
+    if (data.regression && data.regression !== 'none' && type !== 'residual') {
+      try { regression = fitRegressionOverlay(data.regression, points); } catch {}
+    }
+    return { type, fit, groups, regression, points: type === 'residual' ?
       points.map(row => ({ ...row, y: row.y - (slope * row.x + intercept) })) : points };
   }
 

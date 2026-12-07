@@ -858,6 +858,15 @@ function drawChart(svg, model, config, decimals, variables = {}, settings = {}) 
     stroke, fill: 'none', 'stroke-width': 1.5,
   });
   if (model.type === 'line') plotLine(points, palette[0]);
+  if (model.regression && model.type !== 'residual') {
+    const sampled = [];
+    for (let i = 0; i <= 120; i++) {
+      const xv = loX + (hiX - loX) * i / 120;
+      const yv = model.regression.fn(xv);
+      if (Number.isFinite(yv) && yv >= loY - (hiY - loY) && yv <= hiY + (hiY - loY)) sampled.push({ x: xv, y: yv });
+    }
+    if (sampled.length > 1) plotLine(sampled, palette[1]);
+  }
   if (config.fit && model.fit && model.type !== 'residual') {
     const ends = [loX, hiX].map(value => ({ x: value, y: model.fit.intercept + model.fit.slope * value }));
     const [a, b] = ends;
@@ -1107,6 +1116,8 @@ export function createDataWorkspace(root, update) {
           status.textContent = 'Movable: y = ' + graphDisplay(m, prefs.graphDecimals) + 'x ' +
             (b < 0 ? '− ' : '+ ') + graphDisplay(Math.abs(b), prefs.graphDecimals) +
             '  (SS_res = ' + graphDisplay(ssRes, prefs.graphDecimals) + ')';
+        } else if (model.regression && model.type !== 'residual') {
+          status.textContent = model.regression.label + (Number.isFinite(model.regression.r2) ? '  (R² = ' + graphDisplay(model.regression.r2, prefs.graphDecimals) + ')' : '');
         } else if (page.fit && model.fit && model.type !== 'residual') status.textContent =
           'y = ' + graphDisplay(model.fit.slope, prefs.graphDecimals) + 'x ' +
           (model.fit.intercept < 0 ? '− ' : '+ ') + graphDisplay(Math.abs(model.fit.intercept), prefs.graphDecimals);

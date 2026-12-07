@@ -206,9 +206,16 @@ const dataMenu = () => {
         { label: plot.movableLine?.active ? 'Remove Movable Line' : 'Add Movable Line', action: 'plot-movable' },
         { label: plot.movableLine?.showResiduals ? 'Hide Residual Squares' : 'Show Residual Squares', action: 'plot-residuals' },
         { label: 'Plot Function…', action: 'plot-fn' },
-        { label: 'Regression', items: [{
-          label: plot.fit ? 'Remove Regression' : 'Show Linear (mx+b)', action: 'plot-toggle:fit',
-        }] },
+        { label: 'Regression', items: [
+          { label: 'None', action: 'plot-regression:none' },
+          { label: 'Linear (mx+b)', action: 'plot-regression:linear' },
+          { label: 'Quadratic (ax²+bx+c)', action: 'plot-regression:quadratic' },
+          { label: 'Cubic (ax³+bx²+cx+d)', action: 'plot-regression:cubic' },
+          { label: 'Exponential (a·b^x)', action: 'plot-regression:exponential' },
+          { label: 'Logarithmic (a+b·ln x)', action: 'plot-regression:logarithmic' },
+          { label: 'Power (a·x^b)', action: 'plot-regression:power' },
+          { label: 'Sinusoidal (a·sin(bx+c)+d)', action: 'plot-regression:sinusoidal' },
+        ] },
       ],
     }] : []),
   ];
@@ -1511,6 +1518,12 @@ function named(action) {
     const plot = activePaneOf(pageOf(state)).data;
     const cur = plot.outliers !== undefined ? plot.outliers : dataPage.plotType === 'modified';
     dispatch({ type: 'data', data: { ...plot, outliers: !cur } });
+    return;
+  }
+  if (onData() && action.startsWith('plot-regression:')) {
+    const plot = activePaneOf(pageOf(state)).data;
+    const regression = action.slice(16);
+    dispatch({ type: 'data', data: { ...plot, regression, fit: false } });
     return;
   }
   if (onData() && action.startsWith('plot-group:')) {
