@@ -136,13 +136,19 @@ export const calculatorMenu = [
     ], '7'),
   ], '6'),
   group('Matrix & Vector', [
-    action('Create', 'template:matrix', '1'),
+    group('Create', [
+      action('Matrix…', 'matrix-creator', '1'),
+      action('Quick 2×2 Template', 'template:matrix', '2'),
+      command('Zero Matrix', 'newMat', '3'),
+      command('Identity Matrix', 'identity', '4'),
+    ], '1'),
     action('Transpose', 'emit:ᵀ', '2'), command('Determinant', 'det', '3'),
     command('Row-Echelon Form', 'ref', '4'), command('Reduced Row-Echelon Form', 'rref', '5'),
-    command('Simultaneous', 'simult', '6'), command('Identity', 'identity'),
+    command('Simultaneous', 'simult', '6'), command('Rank', 'rank'),
     command('Dot Product', 'dotP'), command('Cross Product', 'crossP'),
     command('Norm', 'norm'), command('Unit Vector', 'unitV'),
     command('Eigenvalues', 'eigVl'), command('Eigenvectors', 'eigVc'),
+    command('LU Decomposition', 'lu'), command('QR Decomposition', 'qr'),
     command('Characteristic Polynomial', 'charPoly'), command('Construct Matrix', 'constructMat'),
   ], '7'),
   group('Finance', [

@@ -1092,6 +1092,92 @@ function systemWizard(command) {
   form.elements.equations.select();
 }
 
+
+function openMatrixCreator() {
+  let dialog = document.getElementById('matrix-creator-dialog');
+  if (!dialog) {
+    dialog = document.createElement('dialog');
+    dialog.id = 'matrix-creator-dialog';
+    dialog.className = 'matrix-creator-dialog';
+    dialog.setAttribute('aria-label', 'Create Matrix');
+    document.body.append(dialog);
+  }
+  let rows = 2, cols = 2;
+  const renderGrid = () => {
+    const form = document.createElement('form');
+    form.method = 'dialog';
+    const title = document.createElement('h2');
+    title.textContent = 'Create Matrix';
+    const dims = document.createElement('div');
+    dims.className = 'matrix-dims';
+    const rInput = document.createElement('input');
+    rInput.type = 'number'; rInput.min = '1'; rInput.max = '8'; rInput.value = String(rows);
+    rInput.setAttribute('aria-label', 'Rows');
+    const cInput = document.createElement('input');
+    cInput.type = 'number'; cInput.min = '1'; cInput.max = '8'; cInput.value = String(cols);
+    cInput.setAttribute('aria-label', 'Columns');
+    const rLab = document.createElement('label'); rLab.textContent = 'Rows '; rLab.append(rInput);
+    const cLab = document.createElement('label'); cLab.textContent = 'Cols '; cLab.append(cInput);
+    dims.append(rLab, cLab);
+
+    const grid = document.createElement('div');
+    grid.className = 'matrix-grid';
+    const rebuildCells = () => {
+      rows = Math.max(1, Math.min(8, Number(rInput.value) || 2));
+      cols = Math.max(1, Math.min(8, Number(cInput.value) || 2));
+      grid.style.gridTemplateColumns = `repeat(${cols}, minmax(48px, 1fr))`;
+      grid.replaceChildren();
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cell = document.createElement('input');
+          cell.type = 'text';
+          cell.value = '0';
+          cell.dataset.r = String(r);
+          cell.dataset.c = String(c);
+          cell.setAttribute('aria-label', `Row ${r + 1} Column ${c + 1}`);
+          grid.append(cell);
+        }
+      }
+    };
+    rInput.onchange = rebuildCells;
+    cInput.onchange = rebuildCells;
+    rebuildCells();
+
+    const actions = document.createElement('div');
+    actions.className = 'dialog-actions';
+    const cancel = document.createElement('button');
+    cancel.type = 'button'; cancel.textContent = 'Cancel';
+    cancel.onclick = () => dialog.close();
+    const ok = document.createElement('button');
+    ok.type = 'submit'; ok.textContent = 'Insert';
+    actions.append(cancel, ok);
+
+    form.append(title, dims, grid, actions);
+    form.onsubmit = e => {
+      e.preventDefault();
+      const cells = [...grid.querySelectorAll('input')];
+      const matrixRows = [];
+      for (let r = 0; r < rows; r++) {
+        const rowVals = [];
+        for (let c = 0; c < cols; c++) {
+          const val = cells[r * cols + c]?.value.trim() || '0';
+          rowVals.push(val);
+        }
+        matrixRows.push(rowVals.join(','));
+      }
+      const expr = '[' + matrixRows.join(';') + ']';
+      dialog.close();
+      if (onSheet()) { sheet.insert(expr, expr.length); return; }
+      dispatch({ type: 'insert', text: expr, offset: expr.length });
+      focusEntry();
+    };
+    dialog.replaceChildren(form);
+  };
+  renderGrid();
+  dialog.showModal();
+  dialog.querySelector('.matrix-grid input')?.select();
+}
+
 function named(action) {
   if (action.startsWith('command:')) { insertCommand(action.slice(8)); focusEntry(); return; }
   if (onGraph() && /^graph-(toggle-(axes|entry|3d)|grid:)/.test(action)) {
@@ -1345,7 +1431,7 @@ function named(action) {
       setState({ ...state, notice: 'Exported cas-view.svg.' });
       return;
     }
-    case 'tutor:toggle': tutorSidebar.toggle(); return;
+ tutorSidebar.toggle(); return;
     case 'tutor:setup': tutorSidebar.openSetup(); return;
     case 'export-markdown': {
       const pane = activePaneOf(pageOf(state));
