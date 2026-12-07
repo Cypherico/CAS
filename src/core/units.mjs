@@ -399,3 +399,39 @@ export function formatUnits(units) {
   const denText = den.map(([u, p]) => part([u, -p])).join('*');
   return numText + '/' + (den.length > 1 ? '(' + denText + ')' : denText);
 }
+
+export const unitCategories = {
+  Length: ['_m', '_cm', '_mm', '_km', '_in', '_ft', '_yd', '_mi'],
+  Mass: ['_kg', '_g', '_mg', '_lb', '_oz', '_ton'],
+  Time: ['_s', '_ms', '_min', '_hr', '_day', '_yr'],
+  Area: ['_m^2', '_cm^2', '_km^2', '_ft^2', '_acre', '_ha'],
+  Volume: ['_m^3', '_L', '_mL', '_gal', '_qt', '_floz'],
+  Velocity: ['_m/_s', '_km/_hr', '_mi/_hr', '_ft/_s', '_knot'],
+  Energy: ['_J', '_kJ', '_cal', '_kcal', '_Wh', '_kWh', '_eV'],
+  Power: ['_W', '_kW', '_MW', '_hp'],
+  Pressure: ['_Pa', '_kPa', '_bar', '_atm', '_psi', '_mmHg'],
+  Temperature: ['_°C', '_°F', '_°K', '_°R'],
+};
+
+function parseUnitExpr(expr) {
+  const parts = String(expr).split('/');
+  const parseSide = (side, sign) => side.split('*').filter(Boolean).map(tok => {
+    const [u, pow] = tok.split('^');
+    return [u, sign * (pow ? Number(pow) : 1)];
+  });
+  return [...parseSide(parts[0], 1), ...(parts[1] ? parseSide(parts[1], -1) : [])];
+}
+
+export function convertUnitValue(amount, fromUnit, toUnit) {
+  const numVal = Number(amount);
+  if (!Number.isFinite(numVal)) throw new TypeError('Enter a finite numeric value.');
+  const fromPairs = parseUnitExpr(fromUnit);
+  const toPairs = parseUnitExpr(toUnit);
+  const src = makeQuantity(approximate(numVal), fromPairs);
+  const dst = makeQuantity(approximate(1), toPairs);
+  const tempSet = new Set(['_°C', '_°F', '_°K', '_°R']);
+  const out = tempSet.has(fromUnit) && tempSet.has(toUnit)
+    ? convertTemperature(src, dst, false)
+    : convertQuantity(src, dst);
+  return real(out.value);
+}

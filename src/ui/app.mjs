@@ -9,6 +9,7 @@ import { createProgramWorkspace } from './program-workspace.mjs';
 import { createTutorSidebar } from './tutor-sidebar.mjs';
 import { calculate, catalog, systemVariableError } from '../core/engine.mjs';
 import { solveTvmField } from '../finance/finance.mjs';
+import { convertUnitValue, unitCategories } from '../core/units.mjs';
 import { controls } from '../core/controls.mjs';
 import { activePaneOf, createSession, pageOf, pagePanes, problemOf, reduce } from '../core/session.mjs';
 import { decodeDocument, decodeRecovery, encodeDocument, encodeRecovery, newDocument, storageKey } from '../core/documents.mjs';
@@ -1253,6 +1254,81 @@ function openTvmSolver() {
   dialog.replaceChildren(form);
   dialog.showModal();
   inputs.n.focus();
+}
+
+
+function openUnitConverter() {
+  let dialog = document.getElementById('unit-converter-dialog');
+  if (!dialog) {
+    dialog = document.createElement('dialog');
+    dialog.id = 'unit-converter-dialog';
+    dialog.className = 'tvm-solver-dialog';
+    dialog.setAttribute('aria-label', 'Unit Converter');
+    document.body.append(dialog);
+  }
+  const form = document.createElement('form');
+  form.method = 'dialog';
+  const title = document.createElement('h2');
+  title.textContent = 'Unit Converter';
+  const catSel = document.createElement('select');
+  for (const cat of Object.keys(unitCategories)) {
+    const opt = document.createElement('option'); opt.value = cat; opt.textContent = cat;
+    catSel.append(opt);
+  }
+  const valInput = document.createElement('input');
+  valInput.type = 'number'; valInput.step = 'any'; valInput.value = '1';
+  const fromSel = document.createElement('select');
+  const toSel = document.createElement('select');
+  const result = document.createElement('output');
+  result.setAttribute('role', 'status');
+
+  const updateUnits = () => {
+    const list = unitCategories[catSel.value] ?? [];
+    fromSel.replaceChildren(); toSel.replaceChildren();
+    for (const u of list) {
+      const o1 = document.createElement('option'); o1.value = u; o1.textContent = u.replace(/_/g, '');
+      const o2 = document.createElement('option'); o2.value = u; o2.textContent = u.replace(/_/g, '');
+      fromSel.append(o1); toSel.append(o2);
+    }
+    if (list.length > 1) toSel.selectedIndex = 1;
+    compute();
+  };
+  const compute = () => {
+    try {
+      const out = convertUnitValue(valInput.value, fromSel.value, toSel.value);
+      result.textContent = `${valInput.value} ${fromSel.value.replace(/_/g, '')} = ${Number(out.toPrecision(10))} ${toSel.value.replace(/_/g, '')}`;
+    } catch (err) {
+      result.textContent = err.message;
+    }
+  };
+  catSel.onchange = updateUnits;
+  valInput.oninput = compute;
+  fromSel.onchange = compute;
+  toSel.onchange = compute;
+
+  const row = (lbl, el) => {
+    const d = document.createElement('div'); d.className = 'tvm-row';
+    const l = document.createElement('label'); l.textContent = lbl;
+    d.append(l, el); return d;
+  };
+  const actions = document.createElement('div');
+  actions.className = 'dialog-actions';
+  const closeBtn = document.createElement('button'); closeBtn.type = 'button'; closeBtn.textContent = 'Close';
+  closeBtn.onclick = () => dialog.close();
+  const insertBtn = document.createElement('button'); insertBtn.type = 'submit'; insertBtn.textContent = 'Insert';
+  actions.append(closeBtn, insertBtn);
+  form.append(title, row('Category', catSel), row('Value', valInput), row('From', fromSel), row('To', toSel), result, actions);
+  form.onsubmit = e => {
+    e.preventDefault();
+    const expr = `${valInput.value || 1}*${fromSel.value}►${toSel.value}`;
+    dialog.close();
+    dispatch({ type: 'insert', text: expr, offset: expr.length });
+    focusEntry();
+  };
+  dialog.replaceChildren(form);
+  updateUnits();
+  dialog.showModal();
+  valInput.select();
 }
 
 function named(action) {

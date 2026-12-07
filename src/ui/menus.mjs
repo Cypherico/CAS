@@ -283,6 +283,7 @@ export const documentMenu = [
       action('Open / Toggle Tutor', 'tutor:toggle', '1'),
       action('API Setup…', 'tutor:setup', '2'),
     ], '1'),
+    action('Unit Converter…', 'unit-converter', '2'),
   ]),
 ];
 
