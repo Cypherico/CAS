@@ -607,3 +607,6 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 .var-manager-row { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 12px; }
 .var-manager-val { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; }
 .var-manager-row button { padding: 2px 7px; border: 1px solid var(--border); background: #fff; border-radius: 3px; font-size: 11px; }
+
+.steps-toggle { margin-left: 8px; padding: 1px 6px; font-size: 11px; border: 1px solid var(--border); border-radius: 3px; background: #f7f9fa; color: var(--muted); cursor: pointer; }
+.steps-box { margin-top: 6px; padding: 6px 8px; background: #f7f9fa; border-left: 2px solid #195e75; font-size: 12px; color: #223038; text-align: left; display: grid; gap: 3px; }

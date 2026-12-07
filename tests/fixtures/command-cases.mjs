@@ -2,6 +2,12 @@ import { numeric, real } from '../../src/core/numbers.mjs';
 
 // Expected values use small textbook examples with independently checkable answers.
 const scalar = {
+  grad: ['grad(x^2+y^3,{x,y})', '{2*x, 3*y^2}'],
+  hessian: ['hessian(x^2+y^2,{x,y})', '[2, 0; 0, 2]'],
+  ilaplace: ['ilaplace(1/s,s,t)', '1'],
+  jacobian: ['jacobian({x*y,x+y},{x,y})', '[y, x; 1, 1]'],
+  laplace: ['laplace(exp(2*t),t,s)', '1/(s-2)'],
+  svd: ['svd([3,0;0,4])', v => v.type === 'list' && v.items.length === 3],
   comdenom: ['comDenom(1/x+1/(x+1))', '(2*x+1)/(x^2+x)'],
   propfrac: ['propFrac((x^2+1)/(x-1),x)', 'x+1+2/(x-1)'],
   getnum: ['getNum((x^2-1)/(x-1))', 'x+1'], getdenom: ['getDenom(x/2+1/3)', '6'],

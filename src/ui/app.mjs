@@ -15,6 +15,7 @@ import { activePaneOf, createSession, pageOf, pagePanes, problemOf, reduce } fro
 import { decodeDocument, decodeRecovery, encodeDocument, encodeRecovery, newDocument, storageKey } from '../core/documents.mjs';
 import { deleteSavedFile, listSavedFiles, loadSavedFile, renameSavedFile, saveSavedFile } from '../core/file-library.mjs';
 import { format } from '../core/values.mjs';
+import { deriveSteps } from '../core/steps.mjs';
 import { exportCalculatorMarkdown, exportNotesMarkdown, serializeSvgElement } from '../core/export-views.mjs';
 import { mathDisplay } from './math-display.mjs';
 import { calculatorMenu, documentMenu, insertMenu, trigMenu, inequalityMenu, templateMenu, symbolMenu, graphMenu, graphAnalysis, distributionFields, sheetMenu, notesMenu, geometryMenu, widgetMenu, programMenu } from './menus.mjs';
@@ -383,7 +384,27 @@ function drawHistory(rows, digits, variables) {
       button.dataset.pick = index * 2 + side;
       button.title = side ? format(row.result, 17) : row.source;
       button.setAttribute('aria-label', (side ? 'Recall result ' : 'Recall expression ') + value);
-      if (side && value.length <= 180) button.append(mathDisplay(row.result, digits, null, variables));
+      if (side && value.length <= 180) {
+        button.append(mathDisplay(row.result, digits, null, variables));
+        const stepsList = deriveSteps(row.source, row.result, digits);
+        if (stepsList.length) {
+          const sBtn = document.createElement('span');
+          sBtn.role = 'button';
+          sBtn.tabIndex = 0;
+          sBtn.className = 'steps-toggle';
+          sBtn.textContent = 'Steps';
+          const box = document.createElement('div');
+          box.className = 'steps-box';
+          box.hidden = true;
+          for (const line of stepsList) {
+            const p = document.createElement('div');
+            p.textContent = line;
+            box.append(p);
+          }
+          sBtn.onclick = e => { e.stopPropagation(); box.hidden = !box.hidden; sBtn.textContent = box.hidden ? 'Steps' : 'Hide'; };
+          button.append(sBtn, box);
+        }
+      }
       else {
         const source = row.source.trim();
         if (!side && source.length <= 180 && templateRegions(source).length) {

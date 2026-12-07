@@ -1,3 +1,4 @@
+import { gradientExpr, hessianExpr, inverseLaplaceTransform, jacobianExpr, laplaceTransform } from '../calculus/transforms.mjs';
 import { hasStatCalculation, statCalculation } from '../statistics/stat-calculations.mjs';
 import { trigTransform } from '../calculus/trig-transforms.mjs';
 import { hasInference, infer } from '../statistics/inference.mjs';
@@ -36,7 +37,7 @@ export const commands = {
   avgrc: [2, 3], centraldiff: [2, 3], 'p►rx': [2], 'p►ry': [2], 'r►pr': [2], 'r►pθ': [2],
   gettype: [1], string: [1], instring: [2, 3], mid: [2, 3], ord: [1], char: [1], tmpcnv: [2], deltatmpcnv: [2],
   ...Object.fromEntries([...trigNames].map(name => [name, [1]])),
-  d: [2, 3], derivative: [2, 3], nderivative: [2, 3], integral: [2, 3, 4], tangentline: [2, 3], normalline: [2, 3], limit: [3, 4], piecewise: null, seq: [4, 5],
+  d: [2, 3], derivative: [2, 3], grad: [2], hessian: [2], ilaplace: [3], jacobian: [2], laplace: [3], nderivative: [2, 3], integral: [2, 3, 4], tangentline: [2, 3], normalline: [2, 3], limit: [3, 4], piecewise: null, seq: [4, 5],
   ...distributionCommands, ...financeCommands, ...polynomial, ...collectionCommands,
   euler: [6, 7], rk23: [5, 6, 7], seqgen: [5, 6, 7], solve: null, csolve: null, linsolve: null,
 };
@@ -57,7 +58,7 @@ const commandNames = {
   fmin: 'fMin', fmax: 'fMax', nfmin: 'nfMin', nfmax: 'nfMax', nint: 'nInt', sumseq: '∑', prodseq: '∏',
   randbin: 'randBin', randint: 'randInt', randnorm: 'randNorm', invbinom: 'invBinom', invbinomn: 'invBinomN',
   comdenom: 'comDenom', propfrac: 'propFrac', getnum: 'getNum', getdenom: 'getDenom',
-  texpand: 'tExpand', tcollect: 'tCollect', arclen: 'arcLen', dominantterm: 'dominantTerm', impdif: 'impDif', desolve: 'deSolve',
+  texpand: 'tExpand', tcollect: 'tCollect', arclen: 'arcLen', dominantterm: 'dominantTerm', ilaplace: 'iLaplace', impdif: 'impDif', desolve: 'deSolve',
   approxrational: 'approxRational', tpdf: 'tPdf', tcdf: 'tCdf', invt: 'invT', chi2pdf: 'chi2Pdf', chi2cdf: 'chi2Cdf', invchi2: 'invChi2',
   fpdf: 'fPdf', fcdf: 'fCdf', invf: 'invF', geompdf: 'geomPdf', geomcdf: 'geomCdf', poisspdf: 'poissPdf', poisscdf: 'poissCdf',
   binompdf: 'binomPdf', binomcdf: 'binomCdf', normpdf: 'normPdf', normcdf: 'normCdf', invnorm: 'invNorm',
@@ -1461,6 +1462,28 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
   }
 
   function calculusCall(name, args, ignored) {
+    if (name === 'laplace' || name === 'ilaplace') {
+      const tSym = args[1], sSym = args[2];
+      if (tSym?.type !== 'name' || sSym?.type !== 'name') throw new TypeError('Supply variable names for transform.');
+      const e = visit(args[0], new Set([...ignored, tSym.name, sSym.name]));
+      return name === 'laplace'
+        ? laplaceTransform(e, tSym.name, sSym.name, settings)
+        : inverseLaplaceTransform(e, tSym.name, sSym.name, settings);
+    }
+    if (name === 'grad' || name === 'hessian' || name === 'jacobian') {
+      if (args[1]?.type !== 'list' || !args[1].items.length || !args[1].items.every(v => v.type === 'name')) {
+        throw new TypeError('Supply a list of variable names, e.g. {x, y}.');
+      }
+      const varNames = args[1].items.map(v => v.name);
+      const ig = new Set([...ignored, ...varNames]);
+      if (name === 'jacobian') {
+        if (args[0]?.type !== 'list' || !args[0].items.length) throw new TypeError('Supply a list of expressions.');
+        const exprs = args[0].items.map(item => visit(item, ig));
+        return jacobianExpr(exprs, varNames, settings);
+      }
+      const e = visit(args[0], ig);
+      return name === 'grad' ? gradientExpr(e, varNames, settings) : hessianExpr(e, varNames, settings);
+    }
     const spec = variableSpec(args[1], ['tangentline', 'normalline', 'nderivative'].includes(name));
     const variable = spec.name;
     const sampling = sample;
@@ -2206,7 +2229,7 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
         }
         if (own(financeCommands, name)) return calculateFinance(name, args.map(item => visit(item, ignored)));
         if (own(distributionCommands, name)) return distribution(name, args.map(item => toApproximate(visit(item, ignored))));
-        if (['d', 'derivative', 'nderivative', 'integral', 'limit', 'tangentline', 'normalline', 'domain', 'sumseq', 'prodseq', 'fmin', 'fmax', 'nfmin', 'nfmax', 'nint', 'arclen', 'taylor', 'series', 'dominantterm'].includes(name)) return calculusCall(name, args, ignored);
+        if (['d', 'derivative', 'nderivative', 'integral', 'limit', 'tangentline', 'normalline', 'domain', 'sumseq', 'prodseq', 'fmin', 'fmax', 'nfmin', 'nfmax', 'nint', 'arclen', 'taylor', 'series', 'dominantterm', 'grad', 'hessian', 'jacobian', 'laplace', 'ilaplace'].includes(name)) return calculusCall(name, args, ignored);
         if (name === 'factor' && args.length === 1) {
           const value = visit(args[0], ignored);
           if (value.type === 'exact' && value.d === '1') {

@@ -5,7 +5,7 @@ export const collectionCommands = {
   augment: [2], charpoly: [2], colaugment: [2], coldim: [1], colnorm: [1], count: [1], crossp: [2], cumulativesum: [1],
   deltalist: [1], det: [1, 2], diag: [1], dim: [1], dotp: [2], eigvc: [1], eigvl: [1], frequency: [2], identity: [1], listtomat: [1, 2], lu: [1], mattolist: [1], norm: [1], qr: [1], rank: [1],
   max: [1, 2], mean: [1, 2], median: [1, 2], min: [1, 2], mrow: [3], mrowadd: [4], newlist: [1], newmat: [2],
-  product: [1, 2, 3], ref: [1, 2], rotate: [1, 2], rowadd: [3], rowdim: [1], rownorm: [1], rowswap: [3], rref: [1, 2],
+  product: [1, 2, 3], ref: [1, 2], rotate: [1, 2], rowadd: [3], rowdim: [1], rownorm: [1], rowswap: [3], rref: [1, 2], svd: [1],
   shift: [1, 2], simult: [2, 3], stdevpop: [1, 2], stdevsamp: [1, 2],
   submat: [1, 2, 3, 4, 5], sum: [1, 2, 3], unitv: [1], varpop: [1, 2], varsamp: [1, 2],
 };
@@ -788,6 +788,59 @@ export function calculateCollection(name, args, { approximate: forceApproximate 
       }
       const toMat = mat => matrix(mat.map(r => r.map(approximate)));
       return list([toMat(Q), toMat(R)]);
+    }
+    case 'svd': {
+      const A = rowsOf(a).map(r => r.map(real));
+      const m = A.length, n = A[0].length;
+      // Compute A^T * A (n x n symmetric)
+      const AtA = Array.from({ length: n }, (_, i) =>
+        Array.from({ length: n }, (_, j) => A.reduce((sum, row) => sum + row[i] * row[j], 0)));
+      // Jacobi eigenvalue decomposition on symmetric AtA
+      const V = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => i === j ? 1 : 0));
+      const D = AtA.map(r => [...r]);
+      for (let iter = 0; iter < 60 * n; iter++) {
+        let p = 0, q = 1, maxOff = 0;
+        for (let i = 0; i < n; i++) {
+          for (let j = i + 1; j < n; j++) {
+            if (Math.abs(D[i][j]) > maxOff) { maxOff = Math.abs(D[i][j]); p = i; q = j; }
+          }
+        }
+        if (maxOff < 1e-12) break;
+        const app = D[p][p], aqq = D[q][q], apq = D[p][q];
+        const phi = 0.5 * Math.atan2(2 * apq, aqq - app);
+        const c = Math.cos(phi), s = Math.sin(phi);
+        for (let i = 0; i < n; i++) {
+          if (i !== p && i !== q) {
+            const dip = D[i][p], diq = D[i][q];
+            D[i][p] = D[p][i] = c * dip - s * diq;
+            D[i][q] = D[q][i] = s * dip + c * diq;
+          }
+        }
+        D[p][p] = c * c * app - 2 * s * c * apq + s * s * aqq;
+        D[q][q] = s * s * app + 2 * s * c * apq + c * c * aqq;
+        D[p][q] = D[q][p] = 0;
+        for (let i = 0; i < n; i++) {
+          const vip = V[i][p], viq = V[i][q];
+          V[i][p] = c * vip - s * viq;
+          V[i][q] = s * vip + c * viq;
+        }
+      }
+      const order = Array.from({ length: n }, (_, i) => i).sort((i, j) => D[j][j] - D[i][i]);
+      const sigmas = order.map(i => Math.sqrt(Math.max(0, D[i][i])));
+      const Vord = Array.from({ length: n }, (_, r) => order.map(c => V[r][c]));
+      const S = Array.from({ length: m }, (_, i) => Array.from({ length: n }, (_, j) => i === j ? sigmas[i] : 0));
+      const U = Array.from({ length: m }, () => Array(m).fill(0));
+      for (let j = 0; j < Math.min(m, n); j++) {
+        if (sigmas[j] > 1e-12) {
+          for (let i = 0; i < m; i++) {
+            U[i][j] = A[i].reduce((sum, aij, k) => sum + aij * Vord[k][j], 0) / sigmas[j];
+          }
+        } else {
+          U[j][j] = 1;
+        }
+      }
+      const toMat = mat => matrix(mat.map(r => r.map(approximate)));
+      return list([toMat(U), toMat(S), toMat(Vord)]);
     }
     default: throw new TypeError('Unknown collection command: ' + name + '.');
   }
