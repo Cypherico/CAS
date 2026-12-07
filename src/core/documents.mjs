@@ -13,6 +13,7 @@ export function newDocument() {
   return { format: 'study-cas', version: 1, settings: { ...initialSettings }, problems: [emptyProblem()] };
 }
 
+const documentLimit = 8_000_000;
 const fail = () => { throw new TypeError('Invalid or unsupported Study CAS document.'); };
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 const name = value => typeof value === 'string' && value.length <= 2048 &&
@@ -107,9 +108,7 @@ function validateValue(value, depth = 0) {
   }
 }
 
-export function decodeDocument(text) {
-  if (text.length > 8_000_000) throw new RangeError('Document exceeds the 8 million character limit.');
-  const doc = JSON.parse(text);
+function validateDocument(doc) {
   if (!record(doc) || doc.format !== 'study-cas' || doc.version !== 1 || !record(doc.settings)) fail();
   const { mode, angle, complex, digits, graphDecimals, expFormat, vectorFormat, base, unitSystem } = doc.settings;
   if (!['auto', 'exact', 'approximate'].includes(mode) || !['radian', 'degree', 'gradian'].includes(angle) ||
@@ -162,8 +161,32 @@ export function decodeDocument(text) {
   return doc;
 }
 
+export function decodeDocument(text) {
+  if (text.length > documentLimit) throw new RangeError('Document exceeds the 8 million character limit.');
+  return validateDocument(JSON.parse(text));
+}
+
 export function encodeDocument(doc) {
   const text = JSON.stringify(doc);
-  if (text.length > 8_000_000) throw new RangeError('Document exceeds the 8 million character limit.');
+  if (text.length > documentLimit) throw new RangeError('Document exceeds the 8 million character limit.');
+  return text;
+}
+
+export function decodeRecovery(text) {
+  if (text.length > documentLimit) throw new RangeError('Recovery exceeds the 8 million character limit.');
+  const saved = JSON.parse(text);
+  if (saved?.format === 'study-cas') return { document: validateDocument(saved) };
+  if (saved?.format !== 'study-cas-recovery' || saved.version !== 1) fail();
+  const document = validateDocument(saved.document);
+  const { problem, page, input, start, end } = saved;
+  if (!Number.isInteger(problem) || !Number.isInteger(page) || !document.problems[problem]?.pages[page]) return { document };
+  if (typeof input !== 'string' || input.length > 2048 || !Number.isInteger(start) || !Number.isInteger(end) ||
+      start < 0 || end < start || end > input.length) return { document, problem, page };
+  return { document, problem, page, input, start, end };
+}
+
+export function encodeRecovery({ document, problem, page, input, start, end }) {
+  const text = JSON.stringify({ format: 'study-cas-recovery', version: 1, document, problem, page, input, start, end });
+  if (text.length > documentLimit) throw new RangeError('Recovery exceeds the 8 million character limit.');
   return text;
 }

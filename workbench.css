@@ -115,7 +115,7 @@ math { font-family: var(--math-font); }
 .entry-line { border-top: 1px solid var(--border); display: flex; align-items: center; padding: 5px 12px; gap: 6px; min-height: 48px; background: #fcfdfe; }
 .entry-prompt { color: #42758a; font-size: 25px; line-height: 1; }
 .editor { position: relative; flex: 1; min-width: 0; }
-.entry { display: block; width: 100%; min-width: 0; border: 0; margin: 0; padding: 5px 3px; background: transparent; font: 400 20px/1.35 var(--math-font); letter-spacing: 0; }
+.entry { display: block; width: 100%; min-width: 0; border: 0; margin: 0; padding: 5px 3px; background: transparent; font: 400 20px/1.35 var(--math-font); letter-spacing: 0; font-kerning: none; font-variant-ligatures: none; }
 #entry { color: transparent; caret-color: #192f3a; position: relative; }
 #entry::selection { background: #87b7ca55; color: transparent; }
 #entry:focus { outline: 0; }
@@ -126,6 +126,7 @@ math { font-family: var(--math-font); }
 .recognized-command { color: #135d8d; text-decoration: underline; text-decoration-color: #94b5cb; text-underline-offset: 3px; }
 .active-command { text-decoration-color: #135d8d; }
 .bound-symbol { font-weight: 700; }
+.entry-mirror .bound-symbol { font-weight: inherit; -webkit-text-stroke: .35px currentColor; }
 .matching-bracket { color: #14576d; background: #d8edf2; border-radius: 2px; }
 .entry-line:focus-within { box-shadow: inset 0 -2px #518ba0; }
 .document-tabs { display: flex; align-items: stretch; background: #e8edef; min-height: 35px; border-bottom: 1px solid var(--border); }
@@ -133,6 +134,15 @@ math { font-family: var(--math-font); }
 .tabs button, #insert-page { white-space: nowrap; border: 0; border-right: 1px solid var(--border); padding: 7px 12px; font-size: 12px; background: #e8edef; }
 .tabs button[aria-pressed=true] { background: var(--paper); color: var(--accent); font-weight: 650; box-shadow: inset 0 -2px #40859b; }
 .tabs button:hover, #insert-page:hover { background: #dce9ed; }
+.page-tab { position: relative; display: flex; flex: none; }
+.page-tab > [data-page] { padding-inline-end: 26px; }
+.page-tab > .close-page {
+  position: absolute; inset: 2px 3px auto auto; width: 20px; height: 20px;
+  padding: 0; border: 0; border-radius: 3px; background: transparent;
+  color: var(--muted); font-size: 16px; line-height: 1; opacity: 0; pointer-events: none;
+}
+.page-tab:hover > .close-page, .page-tab:focus-within > .close-page { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .page-tab > .close-page { opacity: 1; pointer-events: auto; } }
 #insert-page { font-size: 16px; line-height: 1; padding: 8px 11px; }
 .status-bar { min-height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; }
 .spelling-review { display: flex; align-items: center; gap: 8px; }
@@ -269,7 +279,7 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
   .template-palette .menu-items { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 .template-palette .menu-items button:focus { border-color: #3f7f99; }
-#system-dialog { width: min(calc(100vw - 24px), 445px); }
+#system-dialog, #limit-dialog { width: min(calc(100vw - 24px), 445px); }
 .system-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 10px 12px; margin-top: 7px; }
 .system-fields label { justify-self: end; }
 #system-hint { margin: 3px 0; color: var(--muted); font-size: 12px; }
@@ -306,8 +316,8 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 .graph-math-field:focus-within .graph-math-preview { border-color: #91bbc7; }
 .graph-toolbar { border-top: 1px solid var(--border); border-bottom: 0; }
 #graph-sliders { padding: 5px 9px; display: grid; gap: 4px 14px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); border-bottom: 1px solid var(--border); }
-#graph-sliders > div { display: grid; grid-template-columns: auto minmax(40px, 1fr) minmax(38px, auto); align-items: center; gap: 7px; }
-#graph-sliders output { font: 12px system-ui, sans-serif; color: var(--muted); }
+#graph-sliders > div { display: grid; grid-template-columns: auto minmax(40px, 1fr) 70px; align-items: center; gap: 7px; }
+#graph-sliders input[type="number"] { width: 100%; min-width: 0; padding: 3px 4px; font: 12px system-ui, sans-serif; }
 #graph-sliders [aria-pressed="true"] { border-color: #4289a2; background: #dbeaf0; }
 .slider-dialog-bounds { display: grid; gap: 7px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #create-sliders-dialog { width: min(295px, calc(100vw - 24px)); padding: 17px; }

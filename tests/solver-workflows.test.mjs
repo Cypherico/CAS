@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { calculate } from '../src/core/engine.mjs';
+import { exact } from '../src/core/numbers.mjs';
 import { format } from '../src/core/values.mjs';
 import { decodeDocument, encodeDocument } from '../src/core/documents.mjs';
 import { createSession, pageOf, reduce } from '../src/core/session.mjs';
@@ -68,6 +69,41 @@ test('linear systems support equation lists, conjunctions, and the system templa
   assert.throws(() => text('linSolve(x+y=3 and x+y=6,x,y)'), /no solution/);
   assert.throws(() => text('linSolve(x+y=3 and x+y=3,x,y)'), /no unique solution/);
   assert.throws(() => text('linSolve(x+y=3 and x+y=6,x,x)'), /distinct/);
+});
+
+test('solve and linSolve preserve exact parameters and distinguish singular cases', () => {
+  const equations = 'system(ax+by=t,ax-by=s),{x,y}';
+  assert.equal(text('linSolve(' + equations + ')'), '{(t+s)/(2*a), (t-s)/(2*b)}|a≠0 and b≠0');
+  assert.equal(text('solve(' + equations + ')'),
+    '(a≠0 and x=(t+s)/(2*a) or a=0 and t+s=0) and (b≠0 and y=(t-s)/(2*b) or b=0 and t=s)');
+  assert.equal(text('0→a:3→b:6→t:-6→s:solve(' + equations + ')'), 'y=2');
+  assert.equal(text('0→a:3→b:6→t:6→s:solve(' + equations + ')'), 'false');
+  assert.equal(text('0→a:0→b:0→t:0→s:solve(' + equations + ')'), 'true');
+  assert.equal(text('2→a:3→b:8→t:2→s:linSolve(' + equations + ')'), '{5/2, 1}');
+  assert.equal(text('5→ax:solve(system(ax+by=t,x=1),{x,y})'), 'x=1 and (b≠0 and y=(t-5)/b or b=0 and t=5)');
+  assert.equal(text('solve(a*x+b=c,x)'), 'a≠0 and x=(c-b)/a or a=0 and c=b');
+  assert.equal(text('solve(system(x+y=a,2x+2y=b),{x,y})'), 'x=a-y and b=2*a');
+});
+
+test('general two-by-two symbolic branches match the original equations at full and deficient rank', () => {
+  const solution = value('solve(system(a*x+b*y=t,c*x+d*y=s),{x,y})');
+  function matches(condition, variables) {
+    if (condition.op === 'and') return matches(condition.left, variables) && matches(condition.right, variables);
+    if (condition.op === 'or') return matches(condition.left, variables) || matches(condition.right, variables);
+    const result = value(format(condition), { variables });
+    assert.equal(result.type, 'boolean');
+    return result.value;
+  }
+  for (const [a, b, c, d, t, s] of [
+    [2, 1, 1, -1, 3, 0], [1, 2, 2, 4, 3, 6], [1, 2, 2, 4, 3, 7],
+    [0, 2, 0, 4, 2, 4], [0, 0, 2, 4, 0, 6], [0, 0, 0, 4, 0, 4],
+    [0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 1],
+  ]) {
+    for (let x = -3; x <= 3; x++) for (let y = -3; y <= 3; y++) {
+      const variables = Object.fromEntries(Object.entries({ a, b, c, d, t, s, x, y }).map(([name, n]) => [name, exact(BigInt(n))]));
+      assert.equal(matches(solution, variables), a*x+b*y === t && c*x+d*y === s, JSON.stringify({ a, b, c, d, t, s, x, y }));
+    }
+  }
 });
 
 test('nonlinear systems find different branches from different initial guesses', () => {

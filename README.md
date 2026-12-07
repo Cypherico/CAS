@@ -1,68 +1,72 @@
 # Study CAS
 
-Study CAS is an independent, open-source computer algebra and graphing workspace for VCE Mathematical Methods. Its primary distribution is a standalone macOS app. Calculations run locally, documents stay on your device, and no account or network connection is required.
+**[Open Study CAS in your browser](https://cypherico.github.io/CAS/)**
 
-## Standalone macOS app
+GitHub Pages builds the main branch after its tests pass. You can check the deployed [source revision](https://cypherico.github.io/CAS/build-revision.txt).
 
-Build the app with macOS, Python 3, and the Apple Command Line Tools:
+Study CAS is an independent, open-source computer algebra and graphing workspace for VCE Mathematical Methods. The calculator runs on your device and requires no account.
 
-```sh
-./native/build.sh
-open "dist/Study CAS.app"
-```
+## What you can do
 
-The app uses the system WebKit and JavaScriptCore runtimes and has no Node or npm runtime dependency. It opens to a blank Calculator document. Use **Document → Save Document…** and **Open Document…** to export and reopen work.
+- Solve equations, work with exact fractions and radicals, and enter derivatives and integrals using editable templates.
+- Plot functions, create parameter sliders, and mark zeros, turning points, intersections, and bounded areas.
+- Work with normal and binomial distributions, then export or reopen a study document.
+- Enter linked data in spreadsheet pages and explore it in Data & Statistics.
 
 ## Screenshots
 
-These wide screenshots show the current calculator and graphs workspaces.
-
 ### Calculator
 
-![Study CAS standalone calculator in a wide window, showing an exact equation solution](docs/evidence/workbench.png)
+![Study CAS Calculator showing exact roots, a definite integral, equation solving, and an editable nth-root template](docs/evidence/workbench.png)
 
 ### Graphs
 
-![Study CAS graphs workspace in a wide window, plotting a line and parabola](docs/evidence/graphs-intersection.png)
+![Study CAS Graphs showing a line and parabola, a labelled intersection, and a shaded bounded area](docs/evidence/graphs-intersection.png)
 
-## Features
+## Run locally
 
-- Exact and approximate algebra, equation solving, complex numbers, symbolic and numerical calculus, and probability distributions.
-- Graph multiple functions, create parameter sliders, and investigate roots, intersections, extrema, and bounded areas.
-- Use spreadsheet and Data & Statistics pages with linked lists, regressions, statistical tests, and charts.
-- Add Python pages for local code and calculations.
-
-## Browser version
-
-[Open Study CAS in your browser](https://cypherico.github.io/CAS/). The web version is also available as a local-first option:
+Use Node.js 22 or later. From the repository, run:
 
 ```sh
-node --version  # Node.js 22 or later
 npm run build
 npm start -- --dist
 ```
 
-Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/). The server binds to loopback. For development against source files, run `npm start` without `--dist`.
+Open [Study CAS on localhost](http://127.0.0.1:4173/). The server binds to loopback and the build has no third-party runtime dependencies. For source development, `npm start` serves working files directly. Use `PORT=4174 npm start -- --dist` if port 4173 is in use.
 
-## Quick start
+## Work through a Methods problem
 
-On Calculator, choose **Menu → Algebra → Solve** or enter `solve(x^2-5x+6=0,x)`. Press Enter to calculate. Use the **+** page button to add Graphs, a spreadsheet, Data & Statistics, or Python. On Graphs, enter expressions such as `x^2-4` and `x-2`, then use **Menu → Analyze Graph** to find intersections and other features.
+- Open the active application menu with **Cmd+M** on macOS, **Ctrl+M** on Windows or Linux, or **menu** on the keypad. Press **3**, then **1**, on a Calculator page to insert `solve()` with the cursor inside. Arrow keys navigate, Left or Backspace goes back, and Escape closes the menu. If the browser handles the shortcut at window level, use the keypad or the desktop **Menu** button.
+- Use the Templates key beside **9** for the graphical palette. Type directly into the positioned fields and move between them with the arrows or Tab. **Ctrl → ^** or **Cmd+^** on macOS inserts an nth root. Use **Algebra → Solve System of Equations** for the equation-count and variable dialog. Use Up and Down to move between equation rows. Type an expression or use the keypad. Enter evaluates. **Cmd+Enter** or **Ctrl+Enter** requests an approximation. **Tab** moves through template fields. Use the **RAD/DEG** button or **Settings** to change angles. Up and Down browse history, and Enter recalls the selected item.
+- Try `solve(x^2-5x+6=0,x)`, `d(sin(x),x)|x=pi/3`, `∫(x^2,x,0,2)`, `binomCdf(10,0.5,3)`, or `invNorm(0.975)`. Insert `∫` from the Calculus or template menu, or type `integral`.
+- Use **Cmd+/** on macOS or **Ctrl+/** on Windows and Linux for a fraction. With an expression already entered, the shortcut puts it in the numerator and moves to the denominator. Typing **^** opens a superscript, and **Right Arrow** leaves it. Recognised commands display with their catalog spelling, such as `nCr`.
+- Use **+ → Graphs**. Enter `x^2-4` for `f1(x)` and press Enter, then enter `x-2` for `f2(x)`. The arrows beside the entry navigate between functions. Use **Menu → 6 Analyze Graph** to find a zero, intersection, or turning point. Choose a curve or pair of curves, then click two bounds or type them. Completed analysis leaves the result on the plot and exits the tool. Drag to pan, scroll to zoom both axes, pinch to adjust the x scale, or press **Menu → 4 → A** for Zoom Fit. Click a curve, result, or slider and press Delete to remove it. **Trace**, **Table**, and **Window** are also available.
+- Calculator definitions such as `define g(x)=x^2-4` can be called from a Graphs page in the same problem. Use `g(x)` in the graph entry. Within a Graphs page, expressions can refer to its numbered functions.
+- Try `linSolve(system(ax+by=t,ax-by=s),{x,y})` for the exact solution in terms of the coefficients. Use `solve` with the same arguments to see the conditions for cases where a coefficient is zero.
+- Use `d` as a variable, for example `4→d`. Derivative calls still use `d(expr,var)` or the derivative template.
+- In Calculator and Graphs, Enter offers a spelling correction when a command has one clear match. Review the corrected input and press Enter again, or click **Undo** to restore your draft.
+- Enter `ax+b` on a Graphs page to create sliders for any undefined coefficients. Choose which parameters to add in **Create Sliders**. Use **Ctrl**, then **x²**, to open the square-root template, or type **√** directly. Multiplication displays as a centred dot in Calculator and Graphs.
+- The browser automatically saves the active document, settings and Calculator draft on this device. Refresh or reopen the site to recover them. **Document → Save Document…** and **Open Document…** export or import a separate copy. The installed browser build can reload and calculate offline after its first online load.
+- Hover over a document tab and click **×** in its upper-right corner to remove the page. Closing the last page of a problem opens a blank Calculator page and keeps the problem’s shared variables.
 
-Calculator commands include `d(sin(x),x)|x=pi/3`, `∫(x^2,x,0,2)`, `binomCdf(10,0.5,3)`, and `invNorm(0.975)`. **Cmd+Enter** on macOS and **Ctrl+Enter** on Windows or Linux request approximate evaluation. The keypad, menus, and computer keyboard operate on the same document page.
+The existing optional macOS wrapper can still be built with `./native/build.sh` using Python 3 and the Apple Command Line Tools. It uses the same workspace and starts with a blank document.
 
-## Development and verification
+## Verify
 
 ```sh
 npm test
 npm run audit
 npm run build
-node scripts/browser-smoke.mjs
 ```
 
-The browser smoke script requires Playwright and Chromium. Set `STUDY_CAS_PLAYWRIGHT` and `STUDY_CAS_CHROMIUM` when they are installed outside this project.
+Run `node scripts/browser-smoke.mjs` with Playwright and Chromium installed. Set `STUDY_CAS_PLAYWRIGHT` to an external Playwright module path and `STUDY_CAS_CHROMIUM` to an existing browser binary when needed. Set `STUDY_CAS_URL=http://127.0.0.1:4173/` with the distribution server running to check the real origin and offline reload. Without that variable, the script serves build files through Playwright routing.
 
-Source is grouped under `src/` by core, algebra, calculus, statistics, graphs, spreadsheet, Python, and UI. Native packaging is in `native/`, development scripts are in `scripts/`, and automated checks are in `tests/`.
+The [2016–2026 VCAA Exam 2 audit](docs/evidence/vcaa-exam2-audit.md) lists the source papers, calculator checks, and workflows that still require manual steps. Run it with `node --test tests/vcaa-exam2.test.mjs`.
 
-[Methods compatibility and gaps](compatibility/methods.md) · [Known differences](compatibility/known-differences.md) · [Project status](STATUS.md) · [Reference index](references/README.md)
+[Methods compatibility and gaps](compatibility/methods.md) · [Known differences](compatibility/known-differences.md) · [Reliability validation](docs/evidence/reliability.md) · [Project status](STATUS.md) · [Reference index](references/README.md)
 
 Study CAS is independently developed and unaffiliated with Texas Instruments. Original source code is licensed under [Apache License 2.0](LICENSE). TI documents and screenshots are external research references.
+
+## Project structure
+
+The `src/` directory groups the application into `core`, `algebra`, `calculus`, `statistics`, `graphs`, `spreadsheet`, `python`, and `ui`. The `native/` directory contains the macOS wrapper, `scripts/` contains build and audit tools, and `tests/` contains the existing automated checks. Project references and compatibility records are in `references/` and `compatibility/`.

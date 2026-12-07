@@ -31,7 +31,11 @@ try {
   });
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.accept());
+  const startupWorker = page.waitForEvent('worker', {
+    predicate: worker => worker.url().endsWith('/src/core/worker.mjs'),
+  });
   await page.goto(url);
+  await startupWorker;
   const auditCases = {
     calculator: Object.entries(calculatorCases).map(([name, [source]]) => [name, source]),
     graphs: Object.entries(graphCases),
@@ -212,6 +216,8 @@ try {
   await entry.press('5');
   await entry.press('Enter');
   await result('2/5').waitFor();
+  const existingRow = page.locator('#history .calculation').last();
+  await existingRow.evaluate(row => { row.dataset.smokeReuse = 'true'; });
   await entry.fill('');
   await page.locator('#key-power').click({ modifiers: [modifier] });
   assert.equal(await entry.inputValue(), 'root[□](□)');
@@ -224,6 +230,7 @@ try {
   assert.equal(await page.locator('#entry-mirror').textContent(), '2·4');
   await entry.press('Enter');
   await result('8').waitFor();
+  assert.equal(await page.locator('#history .calculation[data-smoke-reuse="true"]').count(), 1);
   await entry.fill('');
   await keypad('ctrl');
   await keypad('square');
@@ -255,12 +262,42 @@ try {
   await page.getByRole('button', { name: 'Recall expression 4→x', exact: true }).waitFor();
   await entry.fill('x+e');
   assert.deepEqual(await page.locator('#entry-mirror .bound-symbol').allTextContents(), ['x', 'e']);
+  const emphasisWidth = await page.locator('#entry-mirror').evaluate(mirror => {
+    const range = document.createRange();
+    range.selectNodeContents(mirror);
+    const styledWidth = range.getBoundingClientRect().width;
+    const plain = mirror.cloneNode(false);
+    plain.textContent = mirror.textContent;
+    plain.style.visibility = 'hidden';
+    mirror.after(plain);
+    range.selectNodeContents(plain);
+    const width = range.getBoundingClientRect().width;
+    plain.remove();
+    return styledWidth - width;
+  });
+  assert.ok(Math.abs(emphasisWidth) < .1, 'Symbol emphasis must preserve the input caret position');
   await entry.fill('DelVar x');
   await entry.press('Enter');
   await page.getByRole('button', { name: 'Recall expression DelVar x', exact: true }).waitFor();
   await entry.fill('solve(sin(x)=0,x)');
   await entry.press('Enter');
   await page.locator('#history .calculation').last().locator('msub').first().waitFor();
+
+  await entry.fill('define stationary(x)=sin(x)+cos(x/3)');
+  await entry.press('Enter');
+  await page.getByRole('button', { name: 'Recall expression define stationary(x)=sin(x)+cos(x/3)', exact: true }).waitFor();
+  await entry.fill('solve(d(stationary(x),x)=0,x)');
+  await entry.press('Enter');
+  const mixedTrig = page.locator('#history .calculation').last().getByRole('button', {
+    name: /^Recall result x=1\.41841240384.*17\.0935420409/,
+  });
+  await mixedTrig.waitFor();
+  assert.equal((await mixedTrig.getAttribute('aria-label')).split(' or ').length, 6);
+
+  await entry.fill('linSolve(system(x+y=3,x-y=1),{x,y})→examcoeff:examcoeff[1]+10*examcoeff[2]');
+  await entry.press('Enter');
+  await page.locator('#history .calculation').last().getByRole('button', { name: 'Recall result 12', exact: true }).waitFor();
+
   await entry.fill('');
   const fraction = () => entry.press(modifier + '+/');
   await fraction();
@@ -391,6 +428,14 @@ try {
   await page.keyboard.type('x-y=0');
   await entry.press('Enter');
   await result('{2, 2}').waitFor();
+
+  const symbolic = await systemWizard('2', 'Solve a System of Linear Equations');
+  await symbolic.getByRole('button', { name: 'OK' }).click();
+  await page.keyboard.type('ax+by=t');
+  await entry.press('Tab');
+  await page.keyboard.type('ax-by=s');
+  await entry.press('Enter');
+  await result('{(t+s)/(2*a), (t-s)/(2*b)}|a≠0 and b≠0').waitFor();
 
   await keypad('templates');
   async function paletteGeometry() {
@@ -541,7 +586,7 @@ try {
     ['Nth Derivative', ['x', '3', 'x*x*x'], '6'],
     ['Definite Integral', ['0', '3', 'x', 'x'], '9/2'],
     ['Indefinite Integral', ['x', 'x'], 'x^2/2'],
-    ['Limit', ['x', '2', 'x+3'], '5'],
+    ['Limit', ['x', '2', '', 'x+3'], '5'],
   ];
   assert.deepEqual([...templateCases.map(([name]) => name), 'System of Equations'].sort(),
     tiles.map(tile => tile.name).sort());
@@ -553,12 +598,52 @@ try {
     for (const [i, value] of fields.entries()) {
       if (i) await entry.press('Tab');
       assert.equal(await entry.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd)), '□', name);
-      await page.keyboard.type(value);
+      if (value) await page.keyboard.type(value);
     }
     await entry.press('Enter');
     await page.locator('#history .calculation').nth(before)
       .getByRole('button', { name: 'Recall result ' + expected, exact: true }).waitFor();
   }
+  for (const [sign, expected] of [['-', '-∞'], ['+', '∞'], ['', 'undef']]) {
+    await entry.fill('');
+    await page.keyboard.press(chord);
+    for (const key of ['4', '4']) await page.keyboard.press(key);
+    const limit = page.getByRole('dialog', { name: 'Limit', exact: true });
+    await limit.getByLabel('Expression').fill('1/x');
+    await limit.getByLabel('Approach point').fill('0');
+    await limit.getByLabel('Direction').selectOption(sign);
+    await limit.getByRole('button', { name: 'OK' }).click();
+    assert.equal(await page.locator('#template-preview munder msup').count(), Number(Boolean(sign)));
+    const before = await page.locator('#history .calculation').count();
+    await entry.press('Enter');
+    await page.locator('#history .calculation').nth(before)
+      .getByRole('button', { name: 'Recall result ' + expected, exact: true }).waitFor();
+  }
+  await entry.fill('');
+  await keypad('templates');
+  await select('Limit');
+  await page.keyboard.type('x');
+  await entry.press('Tab');
+  await page.keyboard.type('0');
+  await entry.press('Tab');
+  assert.equal(await page.locator('#template-preview munder msup .math-empty').count(), 1);
+  await page.keyboard.type('+');
+  await entry.press('Tab');
+  await page.keyboard.type('1/x');
+  const beforeLimit = await page.locator('#history .calculation').count();
+  await entry.press('Enter');
+  await page.locator('#history .calculation').nth(beforeLimit)
+    .getByRole('button', { name: 'Recall result ∞', exact: true }).waitFor();
+  await entry.fill('∫[0,2](x,x)');
+  await entry.press('Backspace');
+  assert.equal(await entry.inputValue(), '∫[0,2](x,□)');
+  assert.equal(await page.locator('#template-preview msubsup .integral-bounded').count(), 1);
+  assert.equal(await page.locator('#template-preview .math-empty').count(), 1);
+  await page.keyboard.type('x');
+  const beforeIntegral = await page.locator('#history .calculation').count();
+  await entry.press('Enter');
+  await page.locator('#history .calculation').nth(beforeIntegral)
+    .getByRole('button', { name: 'Recall result 2', exact: true }).waitFor();
   await entry.fill('');
   await page.keyboard.press(chord);
   for (const key of ['4', '2']) await page.keyboard.press(key);
@@ -582,9 +667,31 @@ try {
   assert.equal(await menu.isVisible(), false);
   assert.equal(await entry.evaluate(input => input === document.activeElement), true);
 
+  const distribution = page.locator('#distribution-dialog');
+  await page.keyboard.press(chord);
+  for (const key of ['6', '5', '2']) await page.keyboard.press(key);
+  const normalLower = distribution.getByLabel('Lower bound');
+  const normalUpper = distribution.getByLabel('Upper bound');
+  const normalMean = distribution.getByLabel('μ');
+  const normalSigma = distribution.getByLabel('σ');
+  await normalLower.press('ArrowDown');
+  assert.equal(await normalUpper.evaluate(input => document.activeElement === input), true);
+  await normalUpper.fill('0');
+  await normalUpper.press('ArrowDown');
+  assert.equal(await normalMean.evaluate(input => document.activeElement === input), true);
+  await normalMean.press('ArrowDown');
+  assert.equal(await normalSigma.evaluate(input => document.activeElement === input), true);
+  await normalSigma.press('ArrowUp');
+  assert.equal(await normalMean.evaluate(input => document.activeElement === input), true);
+  await normalMean.press('ArrowLeft');
+  assert.equal(await normalMean.evaluate(input => document.activeElement === input), true);
+  await normalMean.press('ArrowLeft');
+  assert.equal(await normalUpper.evaluate(input => document.activeElement === input), true);
+  await distribution.getByRole('button', { name: 'OK' }).click();
+  assert.equal(await entry.inputValue(), 'normCdf(-∞,0,0,1)');
+  await entry.fill('');
   await page.keyboard.press(chord);
   for (const key of ['5', '5', 'b']) await page.keyboard.press(key);
-  const distribution = page.locator('#distribution-dialog');
   await distribution.getByRole('heading', { name: 'binomCdf' }).waitFor();
   await distribution.getByLabel('Number of trials').fill('10');
   await distribution.getByLabel('Probability of success').fill('0.5');
@@ -601,6 +708,32 @@ try {
   assert.equal(await entry.inputValue(), 'invBinomN(0.01,0.7,49)');
   await entry.press('Enter');
   await result('86').waitFor();
+  for (const [source, name] of [
+    ['tangentline(f(x),x,-1)', 'tangentLine'],
+    ['TANGENTLINE(f(x),x,-1)', 'tangentLine'],
+    ['ncr(10,2)', 'nCr'],
+    ['binomcdf(10,.5,2)', 'binomCdf'],
+    ['invnorm(.975)', 'invNorm'],
+    ['tangentline(f(x^2),x,-1)', 'tangentLine'],
+  ]) {
+    await entry.fill(source);
+    await entry.evaluate((input, position) => {
+      input.setSelectionRange(position, position);
+      input.dispatchEvent(new Event('select'));
+    }, name.length + 1);
+    assert.equal(await entry.inputValue(), name + source.slice(name.length));
+    assert.deepEqual(await cursor(), [name.length + 1, name.length + 1]);
+    const visible = page.locator('#template-preview:visible, #entry-mirror:visible');
+    const geometry = await visible.evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node.querySelector('.recognized-command'));
+      const commandEnd = range.getBoundingClientRect().right;
+      range.selectNodeContents(node.querySelector('.matching-bracket'));
+      return range.getBoundingClientRect().left - commandEnd;
+    });
+    assert.ok(geometry >= -.1 && geometry <= 2, source + ' command/bracket gap: ' + geometry);
+  }
+  await entry.fill('');
   await page.keyboard.type('ncr');
   assert.equal(await page.locator('.recognized-command').textContent(), 'nCr');
   await page.keyboard.type('(10,3)');
@@ -852,6 +985,21 @@ try {
   await graphSearch('5', '-0.4', '1.4', 'Inflection', [0, 0]);
   await f1.fill('x^2-4');
   await f1.press('Enter');
+  await (await showFunction(1)).focus();
+  await page.keyboard.press(chord);
+  for (const part of ['8', '1', '8']) await page.keyboard.press(part);
+  await page.locator('#graph-tool').getByLabel('x', { exact: true }).fill('2');
+  await page.locator('#graph-tool').getByRole('button', { name: 'Find', exact: true }).click();
+  await page.locator('#plot .plot-tangent').waitFor();
+  assert.equal(await page.locator('#graph-output').textContent(), 'Tangent · (2, 0) · dy/dx = 4');
+  await page.waitForFunction(() => {
+    const surface = document.querySelector('#plot');
+    const line = surface.querySelector('.plot-tangent');
+    return line?.y2.baseVal.value === 0 &&
+      Math.abs(line.y1.baseVal.value - surface.getBoundingClientRect().height) < 0.01;
+  });
+  await page.locator('#plot').press('Delete');
+  assert.equal(await page.locator('#plot .plot-tangent').count(), 0);
   const plot = page.locator('#plot');
   async function checkPlotScale() {
     await page.waitForFunction(() => {
@@ -1020,6 +1168,15 @@ try {
   const beforeSlide = await page.locator('[data-curve-index="1"]').getAttribute('d');
   await page.getByRole('slider', { name: 'Slider a', exact: true }).press('ArrowRight');
   assert.notEqual(await page.locator('[data-curve-index="1"]').getAttribute('d'), beforeSlide);
+  const sliderValue = page.getByRole('spinbutton', { name: 'Value for slider a', exact: true });
+  await sliderValue.fill('2.375');
+  await sliderValue.press('Enter');
+  assert.equal(await sliderValue.inputValue(), '2.375');
+  const typedCurve = await page.locator('[data-curve-index="1"]').getAttribute('d');
+  assert.notEqual(typedCurve, beforeSlide);
+  await sliderValue.fill('100');
+  await sliderValue.press('Enter');
+  assert.equal(await page.locator('[data-curve-index="1"]').getAttribute('d'), typedCurve);
   await page.getByRole('button', { name: 'Select slider a', exact: true }).click();
   await page.keyboard.press('Delete');
   assert.equal(await page.getByRole('slider').count(), 0);
@@ -1069,11 +1226,8 @@ try {
   const legacy = JSON.stringify(JSON.parse(payload));
   await page.evaluate(([key, value]) => localStorage.setItem(key, value), [storageKey, legacy]);
   await page.reload();
-  assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), legacy);
-  assert.equal(await page.locator('#history button').count(), 0);
-  assert.equal(await page.locator('#pages button').count(), 1);
-  await page.locator('#open-file').setInputFiles({ name: file.suggestedFilename(), mimeType: 'application/json', buffer: payload });
   await result('-1').waitFor();
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), legacy);
   await result('[1, 2; 3, 4]').locator('math mtable').waitFor();
 
   await options('Calculator', 'Clear History');
@@ -1082,6 +1236,11 @@ try {
   await result('-1').waitFor();
   await page.getByRole('button', { name: '1.3 Graphs', exact: true }).click();
   assert.equal(await f1.inputValue(), 'x^2-4');
+  await page.reload();
+  await f1.waitFor();
+  assert.equal(await page.locator('#page-indicator').textContent(), '1.3');
+  assert.equal(await f1.inputValue(), 'x^2-4');
+  assert.equal(await page.locator('.plot-curve').count(), 2);
   await page.getByRole('button', { name: '1.1 Calculator', exact: true }).click();
   await page.getByRole('button', { name: 'Switch angle mode' }).click();
   assert.equal(await page.locator('#angle-mode').textContent(), 'DEG');
@@ -1100,16 +1259,36 @@ try {
   await checkKeycaps();
   await page.setViewportSize({ width: 320, height: 700 });
   await checkKeycaps();
+  await page.getByRole('button', { name: 'Switch angle mode' }).click();
+  await entry.fill('sqrt(12)+');
+  await entry.press('ArrowLeft');
+  const caret = await entry.evaluate(input => input.selectionStart);
   if (live) {
     await page.waitForFunction(() => navigator.serviceWorker.controller);
     await context.setOffline(true);
-    await page.reload();
-    assert.equal(await page.locator('#history button').count(), 0);
-    await entry.fill('2+3');
-    await entry.press('Enter');
-    await page.locator('#history .calculation').last().getByRole('button', { name: 'Recall result 5', exact: true }).waitFor();
-    await context.setOffline(false);
   }
+  await page.reload();
+  await result('-1').waitFor();
+  assert.equal(await page.locator('#angle-mode').textContent(), 'DEG');
+  assert.equal(await entry.inputValue(), 'sqrt(12)+');
+  assert.equal(await entry.evaluate(input => input.selectionStart), caret);
+  await entry.fill('314+159');
+  await entry.press('Enter');
+  await page.locator('#history .calculation').last().getByRole('button', { name: 'Recall result 473', exact: true }).waitFor();
+  if (live) await context.setOffline(false);
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.document.problems[0].pages[0].ans.n === '473', storageKey);
+  const recoveryTab = await context.newPage();
+  await recoveryTab.goto(url);
+  await recoveryTab.getByRole('button', { name: 'Recall result 473', exact: true }).waitFor();
+  const recoveryTabEntry = recoveryTab.getByRole('textbox', { name: 'Expression', exact: true });
+  await entry.fill('22+33');
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.input === '22+33', storageKey);
+  await recoveryTabEntry.fill('123+456');
+  await recoveryTab.getByText('Another tab saved a browser document.', { exact: false }).waitFor();
+  assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).input, storageKey), '22+33');
+  await recoveryTab.close();
+  await entry.fill('');
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.input === '', storageKey);
 
   const alternatePlatform = await context.newPage();
   const otherOs = chord === 'Meta+m' ? 'Linux x86_64' : 'MacIntel';
@@ -1120,6 +1299,38 @@ try {
   await alternatePlatform.keyboard.press('1');
   assert.equal(await alternatePlatform.locator('#entry').inputValue(), 'solve()');
   await alternatePlatform.close();
+  const closePages = await context.newPage();
+  await closePages.addInitScript(key => localStorage.removeItem(key), storageKey);
+  await closePages.goto(url);
+  const closeEntry = closePages.getByRole('textbox', { name: 'Expression', exact: true });
+  await closeEntry.fill('4→d');
+  await closeEntry.press('Enter');
+  await closePages.getByRole('button', { name: 'Recall result 4', exact: true }).waitFor();
+  async function addClosablePage(label) {
+    await closePages.getByRole('button', { name: 'Insert page' }).click();
+    await closePages.locator('#menu-panel').getByRole('button', { name: label, exact: true }).click();
+  }
+  async function closeTab(label) {
+    const button = closePages.getByRole('button', { name: label, exact: true });
+    const close = closePages.getByRole('button', { name: 'Close page ' + label, exact: true });
+    await button.hover();
+    assert.equal(await close.evaluate(button => getComputedStyle(button).opacity), '1');
+    await close.click();
+  }
+  await addClosablePage('Python');
+  await addClosablePage('B Graphs');
+  const closeGraph = closePages.getByRole('textbox', { name: 'f1(x)', exact: true });
+  await closeGraph.fill('d*x+1');
+  await closeTab('1.2 Python');
+  assert.equal(await closeGraph.inputValue(), 'd*x+1');
+  await closeTab('1.2 Graphs');
+  await closeTab('1.1 Calculator');
+  assert.equal(await closePages.locator('#pages [data-page]').count(), 1);
+  assert.equal(await closePages.locator('#history button').count(), 0);
+  await closeEntry.fill('d[d](d^2)');
+  await closeEntry.press('Enter');
+  await closePages.getByRole('button', { name: 'Recall result 8', exact: true }).waitFor();
+  await closePages.close();
   const dataPage = await context.newPage();
   await dataPage.addInitScript(key => localStorage.removeItem(key), storageKey);
   dataPage.setDefaultTimeout(5000);

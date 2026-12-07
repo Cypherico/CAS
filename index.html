@@ -133,6 +133,26 @@
       <div class="dialog-actions"><button type="submit">OK</button><button type="button" id="distribution-close">Cancel</button></div>
     </form>
   </dialog>
+  <dialog id="limit-dialog" aria-labelledby="limit-title">
+    <form method="dialog" id="limit-form">
+      <header><h2 id="limit-title">Limit</h2></header>
+      <div class="system-fields">
+        <label for="limit-expression">Expression</label>
+        <input id="limit-expression" name="expression" required autocomplete="off" spellcheck="false" autofocus>
+        <label for="limit-variable">Variable</label>
+        <input id="limit-variable" name="variable" required autocomplete="off" spellcheck="false" value="x">
+        <label for="limit-point">Approach point</label>
+        <input id="limit-point" name="point" required autocomplete="off" spellcheck="false">
+        <label for="limit-direction">Direction</label>
+        <select id="limit-direction" name="direction">
+          <option value="">Both sides</option>
+          <option value="-">From the left (−)</option>
+          <option value="+">From the right (+)</option>
+        </select>
+      </div>
+      <div class="dialog-actions"><button type="submit" value="apply">OK</button><button type="submit" value="cancel" formnovalidate>Cancel</button></div>
+    </form>
+  </dialog>
   <dialog id="system-dialog" aria-labelledby="system-title">
     <form method="dialog" id="system-form">
       <header><h2 id="system-title"></h2></header>

@@ -17,6 +17,11 @@ function number(value) {
   return real(value);
 }
 const rootTwoPi = Math.sqrt(2 * Math.PI);
+const standardizedDifference = (x, mean, sigma) => {
+  const difference = x - mean;
+  if (Number.isFinite(difference) || !Number.isFinite(x) || !Number.isFinite(mean)) return difference / sigma;
+  return x / sigma - mean / sigma;
+};
 
 // Evaluate Q(1/2, z²/2) with a power series near zero and a continued fraction in the tail.
 function normalTail(z) {
@@ -170,13 +175,16 @@ export function distribution(name, args) {
       if (normalTail(mid) > target) low = mid;
       else high = mid;
     }
-    return approximate(mean + Math.sign(x - 0.5) * sigma * (low + high) / 2);
+    const quantile = Math.sign(x - 0.5) * (low + high) / 2;
+    const value = mean + sigma * quantile;
+    return approximate(Number.isFinite(value) ? value : 2 * (mean / 2 + sigma / 2 * quantile));
   }
-  const z = (x - mean) / sigma;
-  if (name === 'normpdf') return approximate(Math.exp(-z * z / 2) / sigma / rootTwoPi);
+  const z = standardizedDifference(x, mean, sigma);
+  if (name === 'normpdf') return approximate((Math.exp(-z * z / 2) / rootTwoPi) / sigma);
   if (second < x) throw new RangeError('The upper bound must be at least the lower bound.');
-  const upper = (second - mean) / sigma;
-  const narrow = shortIntervalMass(z, upper, point => Math.exp(-point * point / 2) / rootTwoPi, (second - x) / sigma);
+  const upper = standardizedDifference(second, mean, sigma);
+  const width = standardizedDifference(second, x, sigma);
+  const narrow = shortIntervalMass(z, upper, point => Math.exp(-point * point / 2) / rootTwoPi, width);
   if (narrow !== null) return approximate(narrow);
   const left = normalTail(Math.abs(z)), right = normalTail(Math.abs(upper));
   return approximate(z >= 0 ? left - right : upper <= 0 ? right - left : 1 - left - right);

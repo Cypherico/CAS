@@ -1,7 +1,7 @@
-import { approximate, exact, gcd, integer } from '../core/numbers.mjs';
+import { approximate, exact, gcd, integer, numeric } from '../core/numbers.mjs';
 import { approximateComplexRoots } from './complex-polynomial.mjs';
-import { clearDenominators, evaluateIntegerPolynomial, isolateRealRoots, polynomialGcd, polynomialQuotient, rationalRoot } from './integer-polynomial.mjs';
-import { approximateValue, combine, constant, list, operation, squareRoot, truth, zero } from '../core/values.mjs';
+import { clearDenominators, isolateRealRoots, polynomialGcd, polynomialQuotient, rationalRoot } from './integer-polynomial.mjs';
+import { approximateValue, combine, complexParts, constant, list, operation, squareRoot, symbol, truth, zero } from '../core/values.mjs';
 
 const z = exact(0n), unit = exact(1n), minus = value => combine('*', exact(-1n), value);
 const trim = coefficients => {
@@ -18,13 +18,15 @@ function multiply(left, right) {
   return trim(result);
 }
 
-function coefficients(value, variable) {
-  if (value.type === 'exact') return [value];
+function coefficients(value, variable, complex = false, symbolic = false) {
+  if (value.type === 'exact' || complex && complexParts(value)) return [value];
   if (value.type === 'symbol' && value.name === variable.name) return [z, unit];
+  if (symbolic && (value.type === 'symbol' || value.type === 'constant' && ['pi', 'e'].includes(value.name) ||
+      value.type === 'function' && value.name === 'sqrt' && numeric(value.args[0]))) return [value];
   if (value.type !== 'operation') throw new TypeError('Expected a polynomial with exact rational coefficients.');
   const { op } = value;
-  const a = coefficients(value.left, variable);
-  const b = coefficients(value.right, variable);
+  const a = coefficients(value.left, variable, complex, symbolic);
+  const b = coefficients(value.right, variable, complex, symbolic);
   if (op === '+' || op === '-') return add(op, a, b);
   if (op === '*') return multiply(a, b);
   if (op === '/' && b.length === 1) return a.map(c => combine('/', c, b[0]));
@@ -49,15 +51,16 @@ function power(base, exponent) {
 
 // A simplified rational expression still has its original domain. Carry the
 // zero sets of divisors separately, including divisors inverted by division.
-function rationalCoefficients(value, variable) {
-  if (value.type === 'exact' || value.type === 'symbol') {
-    return { n: coefficients(value, variable), d: [unit], excluded: [] };
+function rationalCoefficients(value, variable, complex = false, symbolic = false) {
+  if (value.type === 'exact' || value.type === 'symbol' || complex && complexParts(value) ||
+      symbolic && value.type === 'constant' && ['pi', 'e'].includes(value.name)) {
+    return { n: coefficients(value, variable, complex, symbolic), d: [unit], excluded: [] };
   }
   if (value.type !== 'operation' || !['+', '-', '*', '/', '^'].includes(value.op)) {
     throw new TypeError('Expected a rational polynomial expression.');
   }
-  const a = rationalCoefficients(value.left, variable);
-  const b = rationalCoefficients(value.right, variable);
+  const a = rationalCoefficients(value.left, variable, complex, symbolic);
+  const b = rationalCoefficients(value.right, variable, complex, symbolic);
   const excluded = [...a.excluded, ...b.excluded];
   switch (value.op) {
     case '+': case '-': return {
@@ -66,17 +69,17 @@ function rationalCoefficients(value, variable) {
     case '*': return { n: multiply(a.n, b.n), d: multiply(a.d, b.d), excluded };
     case '/':
       if (b.n.every(zero)) throw new RangeError('Division by zero.');
-      if (b.n.length > 1) excluded.push(b.n);
+      if (b.n.length > 1 || symbolic && !numeric(b.n[0])) excluded.push(b.n);
       return { n: multiply(a.n, b.d), d: multiply(a.d, b.n), excluded };
     case '^': {
       if (b.n.length !== 1 || b.d.length !== 1) throw new TypeError('Expected a constant integer exponent.');
       const exponent = integer(combine('/', b.n[0], b.d[0]));
       if (exponent < 0n) {
         if (a.n.every(zero)) throw new RangeError('Division by zero.');
-        if (a.n.length > 1) excluded.push(a.n);
+        if (a.n.length > 1 || symbolic && !numeric(a.n[0])) excluded.push(a.n);
         return { n: power(a.d, -exponent), d: power(a.n, -exponent), excluded };
       }
-      if (exponent === 0n && a.n.length > 1) excluded.push(a.n);
+      if (exponent === 0n && (a.n.length > 1 || symbolic && !numeric(a.n[0]))) excluded.push(a.n);
       return { n: power(a.n, exponent), d: power(a.d, exponent), excluded };
     }
   }
@@ -131,7 +134,7 @@ function fromCoefficients(p, variable) {
   for (let i = p.length - 1; i >= 0; i--) {
     if (zero(p[i])) continue;
     const base = i === 0 ? unit : i === 1 ? variable : combine('^', variable, exact(BigInt(i)));
-    const negative = p[i].n.startsWith('-');
+    const negative = p[i].type === 'exact' && p[i].n.startsWith('-');
     const term = i === 0 ? (negative ? minus(p[i]) : p[i]) : combine('*', negative ? minus(p[i]) : p[i], base);
     result = zero(result) && negative ? minus(term) : combine(negative ? '-' : '+', result, term);
   }
@@ -148,6 +151,65 @@ function smallDegreeRoots(p, complex) {
   const root = squareRoot(discriminant, complex);
   const signs = a.n.startsWith('-') ? ['+', '-'] : ['-', '+'];
   return signs.map(op => combine('/', combine(op, minus(b), root), denominator));
+}
+
+function symbolicQuadratic(value, variable) {
+  if (value.op !== '=') return null;
+  const p = coefficients(combine('-', value.left, value.right), variable, false, true);
+  if (p.length !== 3 || zero(p[2])) return null;
+  const [c, b, a] = p;
+  const center = combine('/', minus(b), combine('*', exact(2n), a));
+  const radicand = zero(center) ? combine('/', minus(c), a)
+    : combine('-', combine('^', center, exact(2n)), combine('/', c, a));
+  const nonnegative = combine('≥', radicand, z);
+  const join = (op, left, right) => {
+    if (left.type === 'boolean') return left.value === (op === 'and') ? right : left;
+    if (right.type === 'boolean') return right.value === (op === 'and') ? left : right;
+    return operation(op, left, right);
+  };
+  let quadratic = truth(false);
+  if (nonnegative.type !== 'boolean' || nonnegative.value) {
+    const root = squareRoot(radicand);
+    const branches = zero(root) ? operation('=', variable, center) : operation('or',
+      operation('=', variable, combine('-', center, root)),
+      operation('=', variable, combine('+', center, root)));
+    quadratic = join('and', nonnegative, branches);
+  }
+  if (numeric(a)) return quadratic;
+  let linear = truth(false);
+  if (!zero(b)) linear = join('and', combine('≠', b, z), operation('=', variable, combine('/', minus(c), b)));
+  const identity = join('and', combine('=', b, z), combine('=', c, z));
+  return join('or', join('and', combine('≠', a, z), quadratic),
+    join('and', combine('=', a, z), join('or', linear, identity)));
+}
+
+export function clearSymbolicDivisors(equation, variable) {
+  if (equation.op !== '=') return null;
+  const { n, excluded } = rationalCoefficients(combine('-', equation.left, equation.right), variable, false, true);
+  if (!excluded.length || n.length > 3) return null;
+  return {
+    equation: operation('=', fromCoefficients(n, variable), z),
+    conditions: excluded.map(factor => combine('≠', fromCoefficients(factor, variable), z)),
+  };
+}
+
+export function eliminatePolynomialPair(equations, variable) {
+  if (equations.some(eq => eq.op !== '=')) return null;
+  const polys = equations.map(eq => coefficients(combine('-', eq.left, eq.right), variable, false, true));
+  if (polys.some(p => p.length > 3)) return null;
+  const [p, q] = polys.sort((a, b) => b.length - a.length);
+  if (q.length === 1) return q[0];
+  const [c, b, a] = p, [f, e, d] = q;
+  const product = (u, v) => combine('*', u, v);
+  const difference = (u, v) => combine('-', u, v);
+  const square = u => combine('^', u, exact(2n));
+  if (!a) return difference(product(b, f), product(c, e));
+  if (!d) return combine('+', difference(product(a, square(f)), product(b, product(e, f))), product(c, square(e)));
+  const constantDifference = difference(product(a, f), product(c, d));
+  const linearDifference = difference(product(a, e), product(b, d));
+  const remainingDifference = difference(product(b, f), product(c, e));
+  if (zero(linearDifference) || zero(remainingDifference)) return constantDifference;
+  return difference(square(constantDifference), product(linearDifference, remainingDifference));
 }
 
 function getRationalRoots(input) {
@@ -239,6 +301,47 @@ function factorPolynomial(p, variable) {
   return result;
 }
 
+function factorWithParameter(value, variable) {
+  const polynomial = coefficients(value, variable, false, true);
+  const parameters = new Set();
+  function visit(item) {
+    if (item.type === 'operation') { visit(item.left); visit(item.right); }
+    if (item.type === 'symbol' && item.name !== variable.name) parameters.add(item.name);
+  }
+  visit(value);
+  if (parameters.size !== 1) return value;
+  const parameter = symbol([...parameters][0]);
+  const normalize = item => fromCoefficients(coefficients(item, parameter), parameter);
+  let terms = trim(polynomial.map(normalize));
+  const degree = terms.length - 1;
+  if (degree < 2 || degree > 16) return fromCoefficients(terms, variable);
+  const evaluate = (p, point) => p.reduceRight((next, item) =>
+    combine('+', item, combine('*', next, point)), z);
+  const specialized = [0n, 1n].map(at => trim(terms.map(item => evaluate(coefficients(item, parameter), exact(at)))))
+    .find(items => items.some(item => !zero(item)));
+  if (!specialized || specialized.length < 2) return fromCoefficients(terms, variable);
+  // A constant rational root survives specialization. Accept it only when
+  // exact synthetic division also gives zero with the parameter still free.
+  const candidates = getRationalRoots(clearDenominators(specialized)).roots;
+  let result = unit;
+  for (const { root } of candidates.sort((a, b) => compareRational(a.root, b.root))) {
+    while (terms.length > 1) {
+      const quotient = terms.slice(1);
+      for (let i = quotient.length - 2; i >= 0; i--) {
+        quotient[i] = normalize(combine('+', quotient[i], combine('*', root, quotient[i + 1])));
+      }
+      if (!zero(normalize(combine('+', terms[0], combine('*', root, quotient[0]))))) break;
+      result = combine('*', result, combine('-', variable, root));
+      terms = quotient;
+    }
+  }
+  const leading = terms.at(-1);
+  if (leading.type === 'exact' && !zero(leading)) return combine('*', combine('*', leading, result),
+    fromCoefficients(terms.map(item => normalize(combine('/', item, leading))), variable));
+  return combine('*', result, fromCoefficients(terms, variable));
+}
+
+
 function satisfies(op, sign) {
   switch (op) {
     case '<': return sign < 0n;
@@ -246,33 +349,91 @@ function satisfies(op, sign) {
     case '≤': return sign <= 0n;
     case '≥': return sign >= 0n;
     case '≠': return sign !== 0n;
+    case '=': return sign === 0n;
   }
 }
 
-function signChart(op, n, d, excluded, variable) {
-  const critical = new Map();
-  for (const polynomial of [n, d, ...excluded].filter(poly => poly.length > 1)) {
-    const { roots, remainder } = getRationalRoots(polynomial);
-    if (remainder.length > 1 && isolateRealRoots(remainder).length) return null;
-    for (const { root } of roots) critical.set(root.n + '/' + root.d, root);
+function criticalPoints(polynomial, mode) {
+  const { roots, remainder } = getRationalRoots(polynomial);
+  const points = roots.map(({ root, multiplicity }) => ({
+    value: root, key: root.n + '/' + root.d, estimate: evaluateReal(root), multiplicity,
+  }));
+  if (remainder.length <= 1) return points;
+  if (remainder.length !== 3) {
+    const estimates = isolateRealRoots(remainder);
+    if (!estimates.length) return points;
+    const derivative = remainder.slice(1).map((coefficient, i) => coefficient * BigInt(i + 1));
+    if (mode === 'exact' || polynomialGcd(remainder, derivative).length !== 1) return null;
+    const divisor = remainder.reduce(gcd, 0n) * (remainder.at(-1) < 0n ? -1n : 1n);
+    const normalized = remainder.map(coefficient => coefficient / divisor).join(',');
+    return points.concat(estimates.map((estimate, i) => ({
+      value: approximate(estimate), key: normalized + ':' + i, estimate, multiplicity: 1,
+    })));
   }
-  const points = [...critical.values()].sort(compareRational);
-  const evaluate = (polynomial, at) => evaluateIntegerPolynomial(polynomial, BigInt(at.n), BigInt(at.d));
-  const included = points.map(point => {
-    if (excluded.some(polynomial => evaluate(polynomial, point) === 0n)) return false;
-    return satisfies(op, evaluate(n, point) * evaluate(d, point));
-  });
-  const spans = Array.from({ length: points.length + 1 }, (_, index) => {
-    const left = points[index - 1];
-    const right = points[index];
-    const sample = left && right
-      ? exact(BigInt(left.n) + BigInt(right.n), BigInt(left.d) + BigInt(right.d))
-      : left ? combine('+', left, unit) : right ? combine('-', right, unit) : z;
-    return satisfies(op, evaluate(n, sample) * evaluate(d, sample));
-  });
-  // Walk alternating open spans and isolated boundary points. Adjacent true
-  // entries form a single interval, so x²≥0 reduces to true.
-  const cells = spans.flatMap((span, index) => index < points.length ? [span, included[index]] : [span]);
+  const exactRoots = smallDegreeRoots(remainder.map(n => exact(n)), false);
+  if (!exactRoots.length) return points;
+  const estimates = isolateRealRoots(remainder);
+  const divisor = remainder.reduce(gcd, 0n) * (remainder.at(-1) < 0n ? -1n : 1n);
+  const normalized = remainder.map(n => n / divisor).join(',');
+  if (estimates.length !== exactRoots.length) return null;
+  return points.concat(exactRoots.map((value, i) => ({
+    value, key: normalized + ':' + i, estimate: estimates[i], multiplicity: 1,
+  })));
+}
+
+function conditionChart(condition, variable, mode) {
+  const critical = new Map(), polynomials = new Map();
+  function register(polynomial) {
+    const key = polynomial.join(',');
+    if (polynomials.has(key)) return key;
+    const roots = polynomial.length <= 1 ? [] : criticalPoints(polynomial, mode);
+    if (!roots) return null;
+    for (const root of roots) critical.set(root.key, root);
+    polynomials.set(key, { polynomial, roots: new Map(roots.map(root => [root.key, root.multiplicity])) });
+    return key;
+  }
+  function compile(condition) {
+    if (condition.type === 'boolean') return () => condition.value;
+    const { op, left, right } = condition;
+    if (op === 'and' || op === 'or') {
+      const a = compile(left), b = compile(right);
+      if (!a || !b) return null;
+      return op === 'and' ? cell => a(cell) && b(cell) : cell => a(cell) || b(cell);
+    }
+    if (!['=', '<', '>', '≤', '≥', '≠'].includes(op)) return null;
+    const { n, d, excluded } = rationalCoefficients(operation('-', left, right), variable);
+    const [numerator, denominator, ...holes] = [n, d, ...excluded].map(poly => register(clearDenominators(poly)));
+    if ([numerator, denominator, ...holes].includes(null)) return null;
+    const sign = (key, cell) => polynomials.get(key).signs[cell];
+    return cell => !holes.some(key => sign(key, cell) === 0n) && sign(denominator, cell) !== 0n &&
+      satisfies(op, sign(numerator, cell) * sign(denominator, cell));
+  }
+  const included = compile(condition);
+  if (!included) return null;
+  const ordered = [...critical.values()].sort((a, b) => a.value.type === 'exact' && b.value.type === 'exact'
+    ? compareRational(a.value, b.value) : a.estimate - b.estimate);
+  for (let i = 1; i < ordered.length; i++) {
+    const [a, b] = [ordered[i - 1], ordered[i]];
+    if (a.value.type === 'exact' && b.value.type === 'exact') continue;
+    if (b.estimate - a.estimate <= 16 * Number.EPSILON * Math.max(Math.abs(a.estimate), Math.abs(b.estimate))) return null;
+  }
+  // Leading terms give the sign at positive infinity. Only odd multiplicities flip it.
+  const cellCount = ordered.length * 2 + 1;
+  for (const entry of polynomials.values()) {
+    let sign = entry.polynomial.at(-1) ?? 0n;
+    entry.signs = [sign];
+    for (let i = ordered.length - 1; i >= 0; i--) {
+      const multiplicity = entry.roots.get(ordered[i].key) ?? 0;
+      entry.signs.push(multiplicity ? 0n : sign);
+      if (multiplicity % 2) sign = -sign;
+      entry.signs.push(sign);
+    }
+    entry.signs.reverse();
+  }
+  const cells = Array.from({ length: cellCount }, (_, cell) => included(cell));
+  const points = ordered.map(point => point.value);
+  const omitted = cells.indexOf(false);
+  if (omitted % 2 === 1 && omitted === cells.lastIndexOf(false)) return operation('≠', variable, points[(omitted - 1) / 2]);
   const intervals = [];
   for (let start = 0; start < cells.length; start++) {
     if (!cells[start]) continue;
@@ -299,7 +460,28 @@ function solveRational(name, value, variable, mode) {
   const relation = value.type === 'operation' && ['=', '<', '>', '≤', '≥', '≠'].includes(value.op);
   const op = relation ? value.op : '=';
   const candidate = relation ? combine('-', value.left, value.right) : value;
-  const { n, d, excluded } = rationalCoefficients(candidate, variable);
+  const { n, d, excluded } = rationalCoefficients(candidate, variable, complex);
+  if (complex && (n.some(item => !numeric(item)) || excluded.some(poly => poly.some(item => !numeric(item))))) {
+    if (op !== '=' || n.length > 3 || excluded.length) {
+      throw new TypeError('Complex coefficients currently require a linear or quadratic polynomial equation.');
+    }
+    const roots = [];
+    if (n.length === 2) roots.push(combine('/', minus(n[0]), n[1]));
+    if (n.length === 3) {
+      const [c, b, a] = n;
+      const discriminant = combine('-', combine('*', b, b), combine('*', exact(4n), combine('*', a, c)));
+      const denominator = combine('*', exact(2n), a);
+      if (zero(discriminant)) roots.push(combine('/', minus(b), denominator));
+      else {
+        const radical = squareRoot(discriminant, true);
+        for (const sign of ['-', '+']) roots.push(combine('/', combine(sign, minus(b), radical), denominator));
+      }
+    }
+    if (zeros) return list(roots);
+    if (!roots.length) return truth(false);
+    const equations = roots.map(root => operation('=', variable, root));
+    return equations.length === 1 ? equations[0] : list(equations);
+  }
   let numerator = clearDenominators(n);
   if (op !== '=') {
     if (complex) return value;
@@ -313,7 +495,7 @@ function solveRational(name, value, variable, mode) {
         return operation(direction, variable, exact(-numerator[0], numerator[1]));
       }
     }
-    return signChart(op, numerator, denominator, excluded.map(clearDenominators), variable) ?? value;
+    return conditionChart(value, variable, mode) ?? value;
   }
   if (!numerator.length) {
     if (zeros) throw new RangeError('Every value in the domain is a zero.');
@@ -364,17 +546,33 @@ function exactDecimal(value) {
   return places > 0 ? exact(numerator, 10n ** BigInt(places)) : exact(numerator * 10n ** BigInt(-places));
 }
 
+function exactCoefficients(value, solve) {
+  let decimal = false;
+  function rationalize(node) {
+    if (node.type === 'operation') return operation(node.op, rationalize(node.left), rationalize(node.right));
+    if (node.type !== 'approximate') return node;
+    decimal = true;
+    return exactDecimal(node.value);
+  }
+  const solution = solve(rationalize(value), decimal);
+  return decimal && solution ? approximateValue(solution, (name, [arg]) => squareRoot(arg)) : solution;
+}
+
+export function solveRealCondition(condition, variable, mode) {
+  return exactCoefficients(condition, value => conditionChart(value, variable, mode));
+}
+
 export function polynomialCommand(name, value, variable, bounds = [], { mode } = {}) {
   if (variable.type !== 'symbol') throw new TypeError('Expected a variable name.');
   if (['polyroots', 'cpolyroots'].includes(name)) {
     let polynomial = value;
     if (value.type === 'list') {
-      if (!value.items.length || value.items.some(item => !['exact', 'approximate'].includes(item.type))) {
+      if (!value.items.length || value.items.some(item => !numeric(item) && !(name === 'cpolyroots' && complexParts(item)))) {
         throw new TypeError('Expected a nonempty list of numeric coefficients.');
       }
       polynomial = value.items.reduce((result, coefficient) => combine('+', combine('*', result, variable), coefficient), z);
     } else {
-      coefficients(value, variable);
+      coefficients(value, variable, name === 'cpolyroots');
     }
     return polynomialCommand(name === 'polyroots' ? 'zeros' : 'czeros', polynomial, variable, [], { mode });
   }
@@ -384,16 +582,16 @@ export function polynomialCommand(name, value, variable, bounds = [], { mode } =
       if (value.value) throw new RangeError('Every value in the domain is a zero.');
       return list([]);
     }
-    let decimal = false;
-    function rationalize(node) {
-      if (node.type === 'operation') return operation(node.op, rationalize(node.left), rationalize(node.right));
-      if (node.type !== 'approximate') return node;
-      decimal = true;
-      return exactDecimal(node.value);
-    }
-    const rational = rationalize(value);
-    const solution = solveRational(name, rational, variable, decimal ? 'approximate' : mode);
-    return decimal ? approximateValue(solution, (name, [arg]) => squareRoot(arg)) : solution;
+    return exactCoefficients(value, (rational, decimal) => {
+      if (name === 'solve' && ['and', 'or'].includes(rational.op)) return conditionChart(rational, variable, mode) ?? rational;
+      try { return solveRational(name, rational, variable, decimal ? 'approximate' : mode); }
+      catch (error) {
+        if (name !== 'solve' || !(error instanceof TypeError)) throw error;
+        const quadratic = symbolicQuadratic(rational, variable);
+        if (!quadratic) throw error;
+        return quadratic;
+      }
+    });
   }
   if (name === 'completesquare') {
     const equation = value.type === 'operation' && value.op === '=';
@@ -405,8 +603,19 @@ export function polynomialCommand(name, value, variable, bounds = [], { mode } =
     const offset = combine('-', c, combine('*', a, combine('^', half, exact(2n))));
     return equation ? operation('=', square, combine('-', value.right, offset)) : combine('+', square, offset);
   }
+  if (name === 'factor' || name === 'expand') {
+    return exactCoefficients(value, rational => {
+      try {
+        const p = coefficients(rational, variable);
+        return name === 'factor' ? factorPolynomial(p, variable) : fromCoefficients(p, variable);
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        return name === 'factor' ? factorWithParameter(rational, variable)
+          : fromCoefficients(coefficients(rational, variable, false, true), variable);
+      }
+    });
+  }
   const p = coefficients(value, variable);
-  if (name === 'expand') return fromCoefficients(p, variable);
   if (name === 'polycoeffs') return list([...p].reverse());
   if (name === 'polydegree') return exact(BigInt(p.length - 1));
   if (name === 'polyquotient' || name === 'polyremainder') {
@@ -428,6 +637,5 @@ export function polynomialCommand(name, value, variable, bounds = [], { mode } =
     const evaluateAt = x => integrated.reduceRight((acc, c) => combine('+', combine('*', acc, x), c), z);
     return combine('-', evaluateAt(bounds[1]), evaluateAt(bounds[0]));
   }
-  if (name === 'factor') return factorPolynomial(p, variable);
   throw new TypeError('Unknown polynomial command.');
 }
