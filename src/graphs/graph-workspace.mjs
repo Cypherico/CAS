@@ -1,5 +1,5 @@
 import { dataModel } from '../spreadsheet/data.mjs';
-import { analyzeGraph, evaluateGraph, graphDisplay, graphEntry, graphFunction, graphHoles, graphInput, graphMeasurement, graphNumber, graphParameters, graphRelation, graphScope, graphSnap, graphWindow, analyzeConic, sampleCurve, sampleGraph, sampleParametric, samplePolar, sampleRelation, sampleSequence, sampleSlopeField, sampleDiffEqTrajectory, tangentSegment, validSlider, validWindow, zoomWindow } from './graph.mjs';
+import { analyzeGraph, evaluateGraph, graphDisplay, graphEntry, graphFunction, graphHoles, graphInput, graphMeasurement, graphNumber, graphParameters, graphRelation, graphScope, graphSnap, graphWindow, analyzeConic, sampleCurve, sampleGraph, sampleParametric, samplePolar, sampleRelation, sampleInequalityRegion, sampleSequence, sampleSlopeField, sampleDiffEqTrajectory, tangentSegment, validSlider, validWindow, zoomWindow } from './graph.mjs';
 import { approximate } from '../core/numbers.mjs';
 import { contextualTemplate, editMathText, mathClickSelection, paintMathEntry, spatialExpression, structuralDeletion, templateContext } from '../ui/templates.mjs';
 import { calculatorSpelling, correctCommandSpelling, spellingReviewMessage } from '../ui/editor.mjs';
@@ -337,6 +337,30 @@ export function createGraphWorkspace(host, onChange) {
           }
           if (path) plot.append(svg('path', { d: path, stroke: colors[index], 'data-curve-index': index,
             class: 'plot-curve' + (hidden ? ' plot-curve-hidden' : '') }));
+        } catch (error) {
+          errors.push('f' + (index + 1) + ' · ' + error.message);
+        }
+        continue;
+      }
+      if (kind === 'inequality') {
+        try {
+          const { cells, segments } = sampleInequalityRegion(entryItem.lhs, entryItem.rhs, entryItem.op, entryItem.scope, settings, data.window);
+          for (const c of cells) {
+            const x1 = x(c.x), x2 = x(c.x + c.w), y1 = y(c.y + c.h), y2 = y(c.y);
+            plot.append(svg('rect', {
+              x: Math.min(x1, x2).toFixed(1), y: Math.min(y1, y2).toFixed(1),
+              width: Math.abs(x2 - x1).toFixed(1), height: Math.abs(y2 - y1).toFixed(1),
+              fill: colors[index], 'fill-opacity': hidden ? 0 : 0.16,
+              'data-curve-index': index, class: hidden ? 'plot-curve-hidden' : '',
+            }));
+          }
+          const d = segments.map(([{ x: x1, y: y1 }, { x: x2, y: y2 }]) =>
+            'M' + x(x1).toFixed(1) + ' ' + y(y1).toFixed(1) + 'L' + x(x2).toFixed(1) + ' ' + y(y2).toFixed(1)).join('');
+          if (d) plot.append(svg('path', {
+            d, stroke: colors[index], 'data-curve-index': index,
+            ...(entryItem.strict ? { 'stroke-dasharray': '6 4' } : {}),
+            class: 'plot-curve' + (hidden ? ' plot-curve-hidden' : ''),
+          }));
         } catch (error) {
           errors.push('f' + (index + 1) + ' · ' + error.message);
         }

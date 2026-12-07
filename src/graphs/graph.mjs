@@ -553,6 +553,18 @@ export function graphEntry(source) {
     }
     return { kind: 'slopefield', expr: raw, ...(initial ? { initial, step, method } : {}) };
   }
+  const ineqMatch = /^(.+?)(<=|>=|≤|≥|<|>)(.+)$/.exec(trimmed);
+  if (ineqMatch) {
+    const rawOp = ineqMatch[2];
+    const op = rawOp === '≤' ? '<=' : rawOp === '≥' ? '>=' : rawOp;
+    return {
+      kind: 'inequality',
+      lhs: ineqMatch[1].trim(),
+      rhs: ineqMatch[3].trim(),
+      op,
+      strict: op === '<' || op === '>',
+    };
+  }
   if (/=/.test(trimmed) && !/[<>≤≥≠]/.test(trimmed)) {
     const eqIdx = trimmed.indexOf('=');
     const lhs = trimmed.slice(0, eqIdx).trim();
@@ -890,4 +902,30 @@ export function analyzeConic(source, variables = {}, settings = {}) {
   }
 
   throw new TypeError('Conic has no real points.');
+}
+
+export function sampleInequalityRegion(lhs, rhs, op, variables, settings, window, cols = 44, rows = 32) {
+  const diffSource = `(${lhs})-(${rhs})`;
+  const expr = graphExpression(diffSource, variables);
+  const args = { source: diffSource, forceApproximate: true, settings, variables: { ...variables } };
+  const dx = (window.xMax - window.xMin) / cols;
+  const dy = (window.yMax - window.yMin) / rows;
+  const cells = [];
+  const check = v => op === '<' ? v < 0 : op === '<=' ? v <= 0 : op === '>' ? v > 0 : v >= 0;
+  for (let i = 0; i < cols; i++) {
+    const cx = window.xMin + (i + 0.5) * dx;
+    for (let j = 0; j < rows; j++) {
+      const cy = window.yMin + (j + 0.5) * dy;
+      args.variables.x = approximate(cx);
+      args.variables.y = approximate(cy);
+      try {
+        const res = calculate(args, [expr], true).result;
+        if (numeric(res) && check(real(res))) {
+          cells.push({ x: window.xMin + i * dx, y: window.yMin + j * dy, w: dx, h: dy });
+        }
+      } catch {}
+    }
+  }
+  const segments = sampleRelation(lhs, rhs, variables, settings, window, cols, rows);
+  return { cells, segments };
 }

@@ -403,6 +403,19 @@ export const geometryMenu = [
     action('Circle', 'geometry:circle', '1'),
     action('Triangle', 'geometry:triangle', '2'),
   ], '3'),
+  group('Constructions', [
+    action('Midpoint', 'geometry:midpoint', '1'),
+    action('Perpendicular Bisector', 'geometry:perp-bisector', '2'),
+    action('Perpendicular Line', 'geometry:perp-line', '3'),
+    action('Parallel Line', 'geometry:parallel-line', '4'),
+  ], '4'),
+  group('Transformations', [
+    action('Reflect over X-axis', 'geometry:reflect-x', '1'),
+    action('Reflect over Y-axis', 'geometry:reflect-y', '2'),
+    action('Translate (+2, +1)', 'geometry:translate', '3'),
+    action('Rotate 90° CCW', 'geometry:rotate-90', '4'),
+    action('Dilate ×2', 'geometry:dilate-2', '5'),
+  ], '5'),
   group('Measurement', [
     action('Length', 'geometry:measure-length', '1'),
     action('Angle', 'geometry:measure-angle', '2'),

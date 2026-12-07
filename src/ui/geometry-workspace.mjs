@@ -337,6 +337,47 @@ export function createGeometryWorkspace(root, { update }) {
         commit({ ...current, measurements });
         return;
       }
+    } else if (activeTool === 'midpoint' && pendingPoints.length === 2) {
+      const [a, b] = pendingPoints;
+      pendingPoints = [];
+      const pa = pointById(current.objects, a), pb = pointById(current.objects, b);
+      if (pa && pb && a !== b) {
+        const m = { id: nextId('p', current.objects), kind: 'point', x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2, label: nextPointLabel(current.objects) };
+        commit({ ...current, objects: [...current.objects, m] });
+        return;
+      }
+    } else if (activeTool === 'perp-bisector' && pendingPoints.length === 2) {
+      const [a, b] = pendingPoints;
+      pendingPoints = [];
+      const pa = pointById(current.objects, a), pb = pointById(current.objects, b);
+      if (pa && pb && a !== b) {
+        const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2;
+        const dx = pb.x - pa.x, dy = pb.y - pa.y;
+        const mId = nextId('p', current.objects);
+        const mPt = { id: mId, kind: 'point', x: mx, y: my, label: nextPointLabel(current.objects) };
+        const objs1 = [...current.objects, mPt];
+        const qId = nextId('p', objs1);
+        const qPt = { id: qId, kind: 'point', x: mx - dy, y: my + dx, label: nextPointLabel(objs1) };
+        const objs2 = [...objs1, qPt];
+        const ln = { id: nextId('s', objs2), kind: 'line', a: mId, b: qId };
+        commit({ ...current, objects: [...objs2, ln] });
+        return;
+      }
+    } else if ((activeTool === 'perp-line' || activeTool === 'parallel-line') && pendingPoints.length === 3) {
+      const [a, b, c] = pendingPoints;
+      pendingPoints = [];
+      const pa = pointById(current.objects, a), pb = pointById(current.objects, b), pc = pointById(current.objects, c);
+      if (pa && pb && pc && a !== b) {
+        const dx = pb.x - pa.x, dy = pb.y - pa.y;
+        const nx = activeTool === 'perp-line' ? -dy : dx;
+        const ny = activeTool === 'perp-line' ? dx : dy;
+        const qId = nextId('p', current.objects);
+        const qPt = { id: qId, kind: 'point', x: pc.x + nx, y: pc.y + ny, label: nextPointLabel(current.objects) };
+        const objs = [...current.objects, qPt];
+        const ln = { id: nextId('s', objs), kind: 'line', a: c, b: qId };
+        commit({ ...current, objects: [...objs, ln] });
+        return;
+      }
     }
     renderCanvas();
   });
@@ -360,12 +401,27 @@ export function createGeometryWorkspace(root, { update }) {
     }
   });
 
+  function transformPoints(fn) {
+    const objects = current.objects.map(o => o.kind === 'point' ? { ...o, ...fn(o) } : o);
+    commit({ ...current, objects });
+  }
+
   function action(name) {
     if (name === 'toggle-axes') {
       commit({ ...current, axes: !current.axes, grid: !current.axes });
     } else if (name === 'clear') {
       pendingPoints = [];
       commit({ ...current, objects: [], measurements: [] });
+    } else if (name === 'reflect-x') {
+      transformPoints(p => ({ x: p.x, y: -p.y }));
+    } else if (name === 'reflect-y') {
+      transformPoints(p => ({ x: -p.x, y: p.y }));
+    } else if (name === 'translate') {
+      transformPoints(p => ({ x: p.x + 2, y: p.y + 1 }));
+    } else if (name === 'rotate-90') {
+      transformPoints(p => ({ x: -p.y, y: p.x }));
+    } else if (name === 'dilate-2') {
+      transformPoints(p => ({ x: p.x * 2, y: p.y * 2 }));
     } else {
       setTool(name);
     }
