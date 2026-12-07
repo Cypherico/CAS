@@ -1,6 +1,12 @@
 import { sheetAnalysisTitles } from './sheet-stats.mjs';
-import { numeric, real } from '../core/numbers.mjs';
-import { columnLetter, sheetWidth, sheetHeight, validListName, dataModel, statsColumn } from './data.mjs';
+import { approximate, numeric, real } from '../core/numbers.mjs';
+import {
+  columnLetter, sheetWidth, sheetHeight, validListName, dataModel, statsColumn,
+  moveSheetColumn, insertSheetCell, insertSheetRow, insertSheetColumn, deleteSheetColumn,
+  generateSequenceValues, evaluateCaptureValue,
+} from './data.mjs';
+import { calculate } from '../core/engine.mjs';
+import { parse } from '../core/parser.mjs';
 import { format } from '../core/values.mjs';
 import { graphDisplay } from '../graphs/graph.mjs';
 
@@ -11,22 +17,32 @@ function element(tag, attrs = {}, text) {
   return node;
 }
 
-export function createSheet(root, update, quickGraph) {
+export function createSheet(root, update, quickGraph, graphBridge = null) {
   const note = element('output', { role: 'status' });
+  const layout = element('div', { class: 'sheet-layout' });
   const scroller = element('div', { class: 'sheet-scroll' });
   const table = element('table', { 'aria-label': 'Lists & Spreadsheet' });
   scroller.append(table);
+  const fnTablePane = element('aside', { class: 'sheet-function-table', hidden: '' });
+  layout.append(scroller, fnTablePane);
   const dialog = element('dialog');
   const form = element('form');
   dialog.append(form);
-  root.append(scroller, note, dialog);
-  let sheet, values, settings, page, active, anchor, selected = [], selectedRow = 0, count = 24;
+  root.append(layout, note, dialog);
+  let sheet, values, settings, page, active, anchor, selected = [], selectedRow = 0, selectedRange = null, count = 24;
 
   function field(kind, key, label, value) {
     const input = element('input', { 'data-kind': kind, 'data-key': key, 'aria-label': label,
       autocomplete: 'off', spellcheck: 'false', maxlength: kind === 'names' ? 24 : 2048 });
     input.value = value ?? '';
     return input;
+  }
+
+  function inSelectedRange(key) {
+    if (!selectedRange || !key) return false;
+    const col = key.charCodeAt(0), row = Number(key.slice(1));
+    return col >= selectedRange.minCol && col <= selectedRange.maxCol &&
+      row >= selectedRange.minRow && row <= selectedRange.maxRow;
   }
 
   function showSelection() {
@@ -38,6 +54,9 @@ export function createSheet(root, update, quickGraph) {
     }
     for (const row of table.tBodies[0]?.rows ?? []) {
       row.classList.toggle('sheet-row-selected', Number(row.dataset.row) === selectedRow);
+      for (const input of row.querySelectorAll('input[data-kind="cells"]')) {
+        input.parentElement.classList.toggle('sheet-range-selected', inSelectedRange(input.dataset.key));
+      }
     }
   }
 
@@ -61,6 +80,8 @@ export function createSheet(root, update, quickGraph) {
     for (let col = 0; col < sheetWidth; col++) {
       const letter = columnLetter(col), key = letter.toLowerCase();
       const heading = element('th', { scope: 'col', 'data-column': key });
+      const colWidth = sheet.widths?.[key];
+      if (colWidth) heading.style.width = colWidth + 'px';
       const selector = element('button', { type: 'button', 'aria-label': 'Select column ' + letter }, letter);
       selector.onclick = event => selectColumns(key, event.shiftKey);
       selector.onkeydown = event => {
@@ -73,6 +94,15 @@ export function createSheet(root, update, quickGraph) {
         table.querySelector('th[data-column="' + nextKey + '"] button').focus();
       };
       heading.append(selector);
+      if (sheet.captures?.[key]) {
+        const capBtn = element('button', {
+          type: 'button',
+          class: 'sheet-capture-btn',
+          title: 'Capture ' + sheet.captures[key].expr + ' (' + sheet.captures[key].mode + ')',
+        }, sheet.captures[key].mode === 'automatic' ? '⟳' : '⊕');
+        capBtn.onclick = () => captureToColumn(key);
+        heading.append(capBtn);
+      }
       heading.append(field('names', key, 'Column ' + letter + ' name', sheet.names[key]));
       names.append(heading);
       const formula = field('formulas', key, 'Column ' + letter + ' formula', sheet.formulas[key]);
@@ -84,6 +114,13 @@ export function createSheet(root, update, quickGraph) {
     }
     table.createTBody();
     appendRows(1);
+    if (sheet.widths) {
+      for (const input of table.querySelectorAll('td[data-column] input, th[data-column] input')) {
+        const col = input.closest('[data-column]')?.dataset.column;
+        if (col && sheet.widths[col]) input.style.width = sheet.widths[col] + 'px';
+      }
+    }
+    renderFunctionTable();
     active = focus && table.querySelector('[data-kind="' + focus.kind + '"][data-key="' + focus.key + '"]');
     if (refocus) active?.focus();
     extendViewport();
@@ -347,17 +384,264 @@ export function createSheet(root, update, quickGraph) {
     });
   }
 
+  function nextEmptyRow(col) {
+    for (let r = 1; r <= sheetHeight; r++) {
+      if (sheet.cells[col + r] === undefined) return r;
+    }
+    return null;
+  }
+
+  function captureToColumn(col) {
+    const cap = sheet.captures?.[col];
+    if (!cap) return;
+    if (sheet.formulas?.[col] || statsColumn(sheet, col)) {
+      note.textContent = 'Cannot capture into a formula or statistics column.';
+      return;
+    }
+    const row = nextEmptyRow(col);
+    if (!row) { note.textContent = 'Column ' + col.toUpperCase() + ' is full.'; return; }
+    try {
+      const val = evaluateCaptureValue(cap.expr, values.variables, settings);
+      const text = val.type === 'string' ? val.value : format(val, settings.digits);
+      const cells = { ...sheet.cells, [col + row]: text };
+      const captures = { ...sheet.captures, [col]: { ...cap, last: text } };
+      count = Math.max(count, row);
+      note.textContent = 'Captured ' + cap.expr + ' = ' + text + ' into ' + col.toUpperCase() + row + '.';
+      update({ ...sheet, cells, captures });
+    } catch (failure) {
+      note.textContent = failure.message;
+    }
+  }
+
+  function renderFunctionTable() {
+    const ft = sheet?.functionTable;
+    if (!ft?.active) {
+      fnTablePane.hidden = true;
+      fnTablePane.replaceChildren();
+      return;
+    }
+    fnTablePane.hidden = false;
+    const fns = graphBridge?.getFunctions?.() ?? [];
+    const fnIndex = Math.max(0, Number(ft.fn.slice(1)) - 1);
+    const expr = fns[fnIndex] ?? '';
+    const head = element('div', { class: 'sheet-ft-header' });
+    head.append(element('strong', {}, ft.fn + '(x) = ' + (expr || '(empty)')));
+    const closeBtn = element('button', { type: 'button', class: 'sheet-ft-close', 'aria-label': 'Close Function Table' }, '×');
+    closeBtn.onclick = () => update({ ...sheet, functionTable: { ...ft, active: false } });
+    head.append(closeBtn);
+    const ftTable = element('table', { 'aria-label': 'Function Table' });
+    const thead = ftTable.createTHead().insertRow();
+    thead.append(element('th', { scope: 'col' }, 'x'), element('th', { scope: 'col' }, ft.fn + '(x)'));
+    const tbody = ftTable.createTBody();
+    const rowsCount = 16;
+    const askList = Array.isArray(ft.askX) ? ft.askX : [];
+    for (let i = 0; i < rowsCount; i++) {
+      const tr = tbody.insertRow();
+      const xVal = ft.independent === 'ask' ? (askList[i] ?? '') : (ft.x0 + i * ft.step);
+      if (ft.independent === 'ask') {
+        const tdX = tr.insertCell();
+        const inp = element('input', { type: 'text', value: String(xVal), 'aria-label': 'x row ' + (i + 1) });
+        inp.onchange = () => {
+          const nextAsk = [...askList];
+          const num = Number(inp.value.trim());
+          nextAsk[i] = inp.value.trim() === '' ? '' : (Number.isFinite(num) ? num : '');
+          update({ ...sheet, functionTable: { ...ft, askX: nextAsk } });
+        };
+        tdX.append(inp);
+      } else {
+        tr.insertCell().textContent = graphDisplay(xVal, settings.digits);
+      }
+      let yText = '';
+      if (expr && xVal !== '') {
+        try {
+          const val = calculate({ source: expr, variables: { ...values.variables, x: approximate(Number(xVal)) }, settings }, parse(expr)).result;
+          yText = val.type === 'undef' ? 'undef' : val.type === 'string' ? val.value : format(val, settings.digits);
+        } catch {
+          yText = 'undef';
+        }
+      }
+      tr.insertCell().textContent = yText;
+    }
+    fnTablePane.replaceChildren(head, ftTable);
+  }
+
+  function activeRowNumber() {
+    if (selectedRow) return selectedRow;
+    if (active?.dataset.kind === 'cells') return Number(active.dataset.key.slice(1));
+    return 1;
+  }
+
   function tool(action) {
     if (action === 'sheet-quick') graphSelection();
     if (action === 'sheet-recalculate') update({ ...sheet });
-    if (action === 'sheet-select-column') selectColumns(currentColumn(), false);
+    if (action === 'sheet-select-column') { selectedRange = null; selectColumns(currentColumn(), false); }
     if (action === 'sheet-select-row' && active?.dataset.kind === 'cells') {
-      selected = []; anchor = undefined; selectedRow = Number(active.dataset.key.slice(1)); showSelection();
+      selected = []; anchor = undefined; selectedRange = null;
+      selectedRow = Number(active.dataset.key.slice(1)); showSelection();
+    }
+    if (action === 'sheet-select-range') {
+      const base = active?.dataset.kind === 'cells' ? active.dataset.key : 'a1';
+      wizard('Select Range', [['start', 'Start Cell', base], ['end', 'End Cell', base]], ({ start, end }) => {
+        if (!/^[a-p][1-9]\d{0,2}$/.test(start) || !/^[a-p][1-9]\d{0,2}$/.test(end)) {
+          throw new Error('Enter valid cell addresses from A1 to P' + sheetHeight + '.');
+        }
+        const r1 = Number(start.slice(1)), r2 = Number(end.slice(1));
+        if (r1 > sheetHeight || r2 > sheetHeight) throw new Error('Row must be <= ' + sheetHeight + '.');
+        selected = []; selectedRow = 0; anchor = undefined;
+        selectedRange = {
+          minCol: Math.min(start.charCodeAt(0), end.charCodeAt(0)),
+          maxCol: Math.max(start.charCodeAt(0), end.charCodeAt(0)),
+          minRow: Math.min(r1, r2),
+          maxRow: Math.max(r1, r2),
+        };
+        showSelection();
+      });
+    }
+    if (action === 'sheet-move-column') {
+      const fromCol = currentColumn();
+      wizard('Move Column', [['target', 'Move Column ' + fromCol.toUpperCase() + ' To', fromCol]], ({ target }) => {
+        if (!/^[a-p]$/.test(target)) throw new Error('Enter a column letter from A to P.');
+        selectedRange = null;
+        update(moveSheetColumn(sheet, fromCol, target));
+        note.textContent = 'Moved column ' + fromCol.toUpperCase() + ' to ' + target.toUpperCase() + '.';
+      });
+    }
+    if (action === 'sheet-resize') {
+      const col = currentColumn();
+      const cur = sheet.widths?.[col] ?? 104;
+      wizard('Resize Column ' + col.toUpperCase(), [['width', 'Width (64–320 px)', String(cur)]], ({ width }) => {
+        const px = Number(width);
+        if (!Number.isInteger(px) || px < 64 || px > 320) throw new Error('Enter an integer width between 64 and 320.');
+        update({ ...sheet, widths: { ...sheet.widths, [col]: px } });
+      });
+    }
+    if (action === 'sheet-insert-cell') {
+      const col = currentColumn(), row = activeRowNumber();
+      try {
+        update(insertSheetCell(sheet, col, row));
+        note.textContent = 'Inserted cell at ' + col.toUpperCase() + row + '.';
+      } catch (failure) { note.textContent = failure.message; }
+    }
+    if (action === 'sheet-insert-row') {
+      const row = activeRowNumber();
+      update(insertSheetRow(sheet, row));
+      note.textContent = 'Inserted row ' + row + '.';
+    }
+    if (action === 'sheet-insert-column') {
+      const col = currentColumn();
+      try {
+        update(insertSheetColumn(sheet, col));
+        note.textContent = 'Inserted column at ' + col.toUpperCase() + '.';
+      } catch (failure) { note.textContent = failure.message; }
+    }
+    if (action === 'sheet-delete-column') {
+      const col = currentColumn();
+      if (statsColumn(sheet, col)) {
+        const stats = statsColumn(sheet, col);
+        const statistics = { ...sheet.statistics };
+        delete statistics[stats[0]];
+        update({ ...sheet, statistics });
+        return;
+      }
+      update(deleteSheetColumn(sheet, col));
+      note.textContent = 'Deleted column ' + col.toUpperCase() + '.';
+    }
+    if (action === 'sheet-generate-sequence') {
+      const col = currentColumn();
+      wizard('Generate Sequence', [
+        ['formula', 'u(n) =', '2*n+1'],
+        ['initial', 'Initial Terms', '', false],
+        ['n0', 'n0', '1'],
+        ['nmax', 'nMax', '10'],
+        ['step', 'nStep', '1'],
+        ['dest', 'Column', col],
+      ], ({ formula, initial, n0, nmax, step, dest }) => {
+        if (!/^[a-p]$/.test(dest)) throw new Error('Choose a destination column from A to P.');
+        if (sheet.formulas?.[dest] || statsColumn(sheet, dest)) throw new Error('Destination column has a formula or statistics result.');
+        const seq = generateSequenceValues(formula, initial, Number(n0), Number(nmax), Number(step), values.variables, settings);
+        const cells = { ...sheet.cells };
+        seq.forEach((val, idx) => {
+          cells[dest + (idx + 1)] = val.type === 'string' ? val.value : format(val, settings.digits);
+        });
+        count = Math.max(count, seq.length);
+        update({ ...sheet, cells });
+        note.textContent = 'Generated ' + seq.length + ' sequence terms in column ' + dest.toUpperCase() + '.';
+      });
+    }
+    if (action === 'sheet-capture-auto' || action === 'sheet-capture-manual') {
+      const mode = action === 'sheet-capture-auto' ? 'automatic' : 'manual';
+      const col = currentColumn();
+      if (mode === 'manual' && sheet.captures?.[col]?.mode === 'manual') {
+        captureToColumn(col);
+        return;
+      }
+      wizard('Data Capture (' + (mode === 'automatic' ? 'Automatic' : 'Manual') + ')', [
+        ['expr', 'Var / Expression', sheet.captures?.[col]?.expr ?? 'x'],
+        ['dest', 'Column', col],
+      ], ({ expr, dest }) => {
+        if (!/^[a-p]$/.test(dest)) throw new Error('Choose a column from A to P.');
+        if (sheet.formulas?.[dest] || statsColumn(sheet, dest)) throw new Error('Cannot capture into a formula or statistics column.');
+        const val = evaluateCaptureValue(expr, values.variables, settings);
+        const text = val.type === 'string' ? val.value : format(val, settings.digits);
+        const row = nextEmptyRow(dest);
+        const cells = { ...sheet.cells };
+        if (row) { cells[dest + row] = text; count = Math.max(count, row); }
+        const captures = { ...sheet.captures, [dest]: { expr, mode, last: text } };
+        update({ ...sheet, cells, captures });
+        note.textContent = 'Data Capture (' + mode + ') bound to ' + dest.toUpperCase() + '.';
+      });
+    }
+    if (action === 'sheet-table-toggle') {
+      const fns = graphBridge?.getFunctions?.() ?? [];
+      const firstIdx = fns.findIndex(e => e && e.trim());
+      const defaultFn = firstIdx >= 0 ? 'f' + (firstIdx + 1) : 'f1';
+      const cur = sheet.functionTable ?? { active: false, fn: defaultFn, x0: 0, step: 1, independent: 'auto' };
+      update({ ...sheet, functionTable: { ...cur, active: !cur.active } });
+    }
+    if (action === 'sheet-table-select') {
+      const cur = sheet.functionTable ?? { active: true, fn: 'f1', x0: 0, step: 1, independent: 'auto' };
+      wizard('Select Function', [['fn', 'Function (e.g. f1)', cur.fn]], ({ fn }) => {
+        if (!/^f[1-9]\d?$/.test(fn)) throw new Error('Enter a function name like f1 or f2.');
+        update({ ...sheet, functionTable: { ...cur, active: true, fn } });
+      });
+    }
+    if (action === 'sheet-table-settings') {
+      const cur = sheet.functionTable ?? { active: true, fn: 'f1', x0: 0, step: 1, independent: 'auto' };
+      wizard('Function Table Settings', [
+        ['x0', 'Table Start', String(cur.x0)],
+        ['step', 'Table Step', String(cur.step)],
+        ['independent', 'Independent (auto/ask)', cur.independent],
+      ], ({ x0, step, independent }) => {
+        const start = Number(x0), delta = Number(step);
+        if (!Number.isFinite(start) || !Number.isFinite(delta) || delta === 0) throw new Error('Enter numeric Start and non-zero Step.');
+        if (!['auto', 'ask'].includes(independent)) throw new Error('Independent must be auto or ask.');
+        update({ ...sheet, functionTable: { ...cur, active: true, x0: start, step: delta, independent } });
+      });
+    }
+    if (action === 'sheet-table-edit-expr') {
+      const cur = sheet.functionTable ?? { active: true, fn: 'f1', x0: 0, step: 1, independent: 'auto' };
+      const fns = graphBridge?.getFunctions?.() ?? [];
+      const idx = Math.max(0, Number(cur.fn.slice(1)) - 1);
+      wizard('Edit ' + cur.fn + '(x)', [['expr', cur.fn + '(x) =', fns[idx] ?? '']], ({ expr }) => {
+        if (!graphBridge?.setFunction) throw new Error('No Graph page linked in this problem.');
+        graphBridge.setFunction(idx, expr);
+        update({ ...sheet, functionTable: { ...cur, active: true } });
+        note.textContent = 'Updated ' + cur.fn + '(x) = ' + expr + '.';
+      });
     }
     if (action === 'sheet-goto') wizard('Go To', [['address', 'Cell', active?.dataset.key ?? 'a1']], ({ address }) => goTo(address));
     if (action === 'sheet-fill') fill();
     if (action === 'sheet-sort') sortColumns();
     if (action === 'sheet-clear') {
+      if (selectedRange) {
+        const cells = { ...sheet.cells };
+        for (const key of Object.keys(cells)) {
+          if (inSelectedRange(key)) delete cells[key];
+        }
+        selectedRange = null;
+        update({ ...sheet, cells });
+        return;
+      }
       const column = currentColumn();
       const stats = statsColumn(sheet, column);
       const formulas = { ...sheet.formulas }, statistics = { ...sheet.statistics };
@@ -384,7 +668,7 @@ export function createSheet(root, update, quickGraph) {
       root.hidden = !next;
       if (!next) { sheet = undefined; active = undefined; return; }
       if (sheet === next && values === result && settings === prefs && page === index) return;
-      if (!sheet || page !== index) { active = anchor = undefined; selected = []; selectedRow = 0; count = 24; note.textContent = ''; }
+      if (!sheet || page !== index) { active = anchor = undefined; selected = []; selectedRow = 0; selectedRange = null; count = 24; note.textContent = ''; }
       sheet = next; values = result; settings = prefs; page = index;
       count = Math.max(count, ...Object.keys(sheet.cells).map(key => Number(key.slice(1))),
         ...Object.keys(sheet.formulas).map(key => values.read(page, key).items?.length ?? 0));

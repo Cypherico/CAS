@@ -29,7 +29,25 @@ const systemDialog = $('system-dialog');
 const limitDialog = $('limit-dialog'), limitForm = $('limit-form');
 const filesDialog = $('files-dialog'), filesSaveForm = $('files-save-form'), filesNameInput = $('files-name-input'), savedFilesList = $('saved-files-list'), filesStatus = $('files-status');
 const sheet = createSheet($('sheet-page'), value => dispatch({ type: 'sheet', sheet: value }),
-  axes => replaceContext('addPage', { data: axes }));
+  axes => replaceContext('addPage', { data: axes }), {
+    getFunctions: () => {
+      const problem = state.document.problems[state.problem];
+      const graphPg = problem?.pages.find(p => p.graph);
+      return graphPg?.graph?.expressions ?? [];
+    },
+    setFunction: (index, expr) => {
+      const problem = state.document.problems[state.problem];
+      const gIdx = problem?.pages.findIndex(p => p.graph);
+      if (gIdx < 0) return;
+      const gPage = problem.pages[gIdx];
+      const nextExprs = [...(gPage.graph.expressions ?? [])];
+      while (nextExprs.length <= index) nextExprs.push('');
+      nextExprs[index] = expr;
+      const pages = problem.pages.map((p, i) => i === gIdx ? { ...p, graph: { ...p.graph, expressions: nextExprs } } : p);
+      const problems = state.document.problems.map((pr, i) => i === state.problem ? { ...pr, pages } : pr);
+      dispatch({ type: 'loadDocument', document: { ...state.document, problems }, problem: state.problem, page: state.page });
+    },
+  });
 const dataPage = createDataWorkspace($('data-page'), data => dispatch({ type: 'data', data }));
 const onSheet = () => Boolean(pageOf(state).sheet);
 const python = createPythonWorkspace($('python-page'), source => dispatch({ type: 'python', source }));

@@ -43,6 +43,20 @@ export function validSheet(sheet) {
   if (stats !== undefined && !entries(stats, sheetWidth / 2, ([key, value]) =>
     /^[a-o]$/.test(key) && validAnalysis(value) &&
     !Object.hasOwn(stats, String.fromCharCode(key.charCodeAt(0) + 1)))) return false;
+  if (sheet?.widths !== undefined && !entries(sheet.widths, sheetWidth, ([key, value]) =>
+    /^[a-p]$/.test(key) && Number.isInteger(value) && value >= 64 && value <= 320)) return false;
+  if (sheet?.captures !== undefined && !entries(sheet.captures, sheetWidth, ([key, value]) =>
+    /^[a-p]$/.test(key) && value && typeof value === 'object' && source(value.expr) &&
+    value.expr.length > 0 && ['automatic', 'manual'].includes(value.mode) &&
+    (value.last === undefined || typeof value.last === 'string'))) return false;
+  if (sheet?.functionTable !== undefined) {
+    const ft = sheet.functionTable;
+    if (!ft || typeof ft !== 'object' || typeof ft.active !== 'boolean' ||
+      typeof ft.fn !== 'string' || !/^f[1-9]\d?$/.test(ft.fn) ||
+      typeof ft.x0 !== 'number' || !Number.isFinite(ft.x0) ||
+      typeof ft.step !== 'number' || !Number.isFinite(ft.step) || ft.step === 0 ||
+      !['auto', 'ask'].includes(ft.independent)) return false;
+  }
   return entries(sheet?.names, sheetWidth, ([key, value]) => /^[a-p]$/.test(key) && validListName(value)) &&
     entries(sheet.formulas, sheetWidth, ([key, value]) => /^[a-p]$/.test(key) && source(value)) &&
     entries(sheet.cells, sheetWidth * sheetHeight, ([key, value]) =>
@@ -283,4 +297,154 @@ export function dataModel(data, variables) {
     heights.set(row.x, y);
     return { ...row, y };
   }) };
+}
+
+function columnBusy(sheet, column) {
+  return Boolean(sheet.names?.[column] || sheet.formulas?.[column] || statsColumn(sheet, column) ||
+    Object.keys(sheet.cells ?? {}).some(key => key[0] === column));
+}
+
+export function moveSheetColumn(sheet, fromCol, toCol) {
+  if (!/^[a-p]$/.test(fromCol) || !/^[a-p]$/.test(toCol)) throw new Error('Choose columns from A to P.');
+  if (fromCol === toCol) return sheet;
+  const order = Array.from({ length: sheetWidth }, (_, i) => columnLetter(i).toLowerCase());
+  const fromIdx = order.indexOf(fromCol), toIdx = order.indexOf(toCol);
+  const moved = [...order];
+  const [picked] = moved.splice(fromIdx, 1);
+  moved.splice(toIdx, 0, picked);
+  const names = {}, formulas = {}, cells = {}, widths = {}, captures = {};
+  for (let i = 0; i < sheetWidth; i++) {
+    const oldCol = moved[i], newCol = order[i];
+    if (sheet.names?.[oldCol]) names[newCol] = sheet.names[oldCol];
+    if (sheet.formulas?.[oldCol]) formulas[newCol] = sheet.formulas[oldCol];
+    if (sheet.widths?.[oldCol]) widths[newCol] = sheet.widths[oldCol];
+    if (sheet.captures?.[oldCol]) captures[newCol] = sheet.captures[oldCol];
+  }
+  for (const [key, val] of Object.entries(sheet.cells ?? {})) {
+    const oldCol = key[0], row = key.slice(1);
+    const newCol = order[moved.indexOf(oldCol)];
+    if (newCol) cells[newCol + row] = val;
+  }
+  const next = { ...sheet, names, formulas, cells };
+  if (Object.keys(widths).length) next.widths = widths; else delete next.widths;
+  if (Object.keys(captures).length) next.captures = captures; else delete next.captures;
+  return next;
+}
+
+export function insertSheetCell(sheet, col, row) {
+  if (!/^[a-p]$/.test(col) || row < 1 || row > sheetHeight) throw new Error('Choose a valid cell.');
+  if (sheet.formulas?.[col] || statsColumn(sheet, col)) throw new Error('Cannot insert a cell into a formula or statistics column.');
+  const cells = { ...sheet.cells };
+  for (let r = sheetHeight; r > row; r--) {
+    const prev = cells[col + (r - 1)];
+    if (prev !== undefined) cells[col + r] = prev;
+    else delete cells[col + r];
+  }
+  delete cells[col + row];
+  return { ...sheet, cells };
+}
+
+export function insertSheetRow(sheet, row) {
+  if (row < 1 || row > sheetHeight) throw new Error('Choose a valid row.');
+  const cells = {};
+  for (const [key, val] of Object.entries(sheet.cells ?? {})) {
+    const col = key[0], r = Number(key.slice(1));
+    if (r >= row) {
+      if (r < sheetHeight) cells[col + (r + 1)] = val;
+    } else {
+      cells[key] = val;
+    }
+  }
+  return { ...sheet, cells };
+}
+
+export function insertSheetColumn(sheet, col) {
+  if (!/^[a-p]$/.test(col)) throw new Error('Choose a column from A to P.');
+  const idx = col.charCodeAt(0) - 97;
+  if (columnBusy(sheet, 'p')) throw new Error('Column P must be empty before inserting a column.');
+  const order = Array.from({ length: sheetWidth }, (_, i) => columnLetter(i).toLowerCase());
+  const names = { ...sheet.names }, formulas = { ...sheet.formulas }, cells = {};
+  const widths = sheet.widths ? { ...sheet.widths } : {};
+  const captures = sheet.captures ? { ...sheet.captures } : {};
+  for (let i = sheetWidth - 1; i > idx; i--) {
+    const dst = order[i], srcCol = order[i - 1];
+    if (names[srcCol] !== undefined) names[dst] = names[srcCol]; else delete names[dst];
+    if (formulas[srcCol] !== undefined) formulas[dst] = formulas[srcCol]; else delete formulas[dst];
+    if (widths[srcCol] !== undefined) widths[dst] = widths[srcCol]; else delete widths[dst];
+    if (captures[srcCol] !== undefined) captures[dst] = captures[srcCol]; else delete captures[dst];
+  }
+  delete names[col]; delete formulas[col]; delete widths[col]; delete captures[col];
+  for (const [key, val] of Object.entries(sheet.cells ?? {})) {
+    const cIdx = key.charCodeAt(0) - 97, r = key.slice(1);
+    if (cIdx >= idx && cIdx < sheetWidth - 1) cells[order[cIdx + 1] + r] = val;
+    else if (cIdx < idx) cells[key] = val;
+  }
+  const next = { ...sheet, names, formulas, cells };
+  if (Object.keys(widths).length) next.widths = widths; else delete next.widths;
+  if (Object.keys(captures).length) next.captures = captures; else delete next.captures;
+  return next;
+}
+
+export function deleteSheetColumn(sheet, col) {
+  if (!/^[a-p]$/.test(col)) throw new Error('Choose a column from A to P.');
+  const idx = col.charCodeAt(0) - 97;
+  const order = Array.from({ length: sheetWidth }, (_, i) => columnLetter(i).toLowerCase());
+  const names = { ...sheet.names }, formulas = { ...sheet.formulas }, cells = {};
+  const widths = sheet.widths ? { ...sheet.widths } : {};
+  const captures = sheet.captures ? { ...sheet.captures } : {};
+  for (let i = idx; i < sheetWidth - 1; i++) {
+    const dst = order[i], srcCol = order[i + 1];
+    if (names[srcCol] !== undefined) names[dst] = names[srcCol]; else delete names[dst];
+    if (formulas[srcCol] !== undefined) formulas[dst] = formulas[srcCol]; else delete formulas[dst];
+    if (widths[srcCol] !== undefined) widths[dst] = widths[srcCol]; else delete widths[dst];
+    if (captures[srcCol] !== undefined) captures[dst] = captures[srcCol]; else delete captures[dst];
+  }
+  delete names.p; delete formulas.p; delete widths.p; delete captures.p;
+  for (const [key, val] of Object.entries(sheet.cells ?? {})) {
+    const cIdx = key.charCodeAt(0) - 97, r = key.slice(1);
+    if (cIdx < idx) cells[key] = val;
+    else if (cIdx > idx) cells[order[cIdx - 1] + r] = val;
+  }
+  const next = { ...sheet, names, formulas, cells };
+  if (Object.keys(widths).length) next.widths = widths; else delete next.widths;
+  if (Object.keys(captures).length) next.captures = captures; else delete next.captures;
+  return next;
+}
+
+export function generateSequenceValues(formulaText, initialText = '', n0 = 1, nMax = 10, step = 1, variables = {}, settings = {}) {
+  if (!formulaText || !formulaText.trim()) throw new Error('Enter a sequence formula u(n).');
+  if (!Number.isInteger(n0) || !Number.isInteger(nMax) || !Number.isInteger(step) || step <= 0 || nMax < n0) {
+    throw new Error('Enter valid integer bounds with Step > 0 and nMax >= n0.');
+  }
+  if (Math.floor((nMax - n0) / step) + 1 > sheetHeight) throw new Error('Sequence exceeds 256 rows.');
+  const initials = initialText.trim()
+    ? initialText.split(',').map(s => calculate({ source: s.trim(), variables, settings }, parse(s.trim())).result)
+    : [];
+  const memo = new Map();
+  const results = [];
+  for (let i = 0; i < initials.length; i++) memo.set(n0 + i * step, initials[i]);
+  for (let n = n0; n <= nMax; n += step) {
+    let val;
+    if (memo.has(n)) {
+      val = memo.get(n);
+    } else {
+      const scope = { ...variables, n: approximate(n) };
+      const expanded = formulaText.replace(/\bu\(([^()]+)\)/g, (_, idxExpr) => {
+        const idxVal = calculate({ source: idxExpr, variables: scope, settings }, parse(idxExpr)).result;
+        const idx = Math.round(real(idxVal));
+        if (!memo.has(idx)) throw new Error('u(' + idx + ') is not defined yet; provide initial terms.');
+        return String(real(memo.get(idx)));
+      });
+      val = calculate({ source: expanded, variables: scope, settings }, parse(expanded)).result;
+      memo.set(n, val);
+    }
+    results.push(val);
+  }
+  return results;
+}
+
+export function evaluateCaptureValue(expr, variables = {}, settings = {}) {
+  const val = calculate({ source: expr, variables, settings }, parse(expr)).result;
+  if (val.type === 'undef') throw new Error('Expression evaluated to undef.');
+  return val;
 }

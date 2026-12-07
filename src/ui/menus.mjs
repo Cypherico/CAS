@@ -261,17 +261,21 @@ export const symbolMenu = ['π', 'e', 'i', '∞', 'β', '°', '!', '→', '|', '
 // Use the eGuide inventories for leaves whose accelerators vary between versions.
 export const sheetMenu = [
   group('Actions', [
-    unavailable('Move Column', '1'), unavailable('Resize', '2'),
+    action('Move Column', 'sheet-move-column', '1'), action('Resize', 'sheet-resize', '2'),
     group('Select', [
       action('Select Row', 'sheet-select-row', '1'), action('Select Column', 'sheet-select-column', '2'),
-      unavailable('Select Range', '3'),
+      action('Select Range', 'sheet-select-range', '3'),
     ], '3'),
     action('Go To', 'sheet-goto', '4'), action('Recalculate', 'sheet-recalculate', '5'), action('Sort', 'sheet-sort', '6'),
   ], '1'),
-  group('Insert', [unavailable('Insert Cell', '1'), unavailable('Insert Row', '2'), unavailable('Insert Column', '3')], '2'),
+  group('Insert', [
+    action('Insert Cell', 'sheet-insert-cell', '1'),
+    action('Insert Row', 'sheet-insert-row', '2'),
+    action('Insert Column', 'sheet-insert-column', '3'),
+  ], '2'),
   group('Data', [
-    unavailable('Generate Sequence', '1'),
-    group('Data Capture', [unavailable('Automatic'), unavailable('Manual')], '2'),
+    action('Generate Sequence', 'sheet-generate-sequence', '1'),
+    group('Data Capture', [action('Automatic', 'sheet-capture-auto', '1'), action('Manual', 'sheet-capture-manual', '2')], '2'),
     action('Fill', 'sheet-fill', '3'), action('Clear Data', 'sheet-clear', '4'),
     group('Random', [
       command('Number', 'rand'), command('Integer', 'randInt'), command('Normal', 'randNorm'), command('Binomial', 'randBin'),
@@ -310,8 +314,13 @@ export const sheetMenu = [
       action('Multiple Reg Tests', 'distribution:MultRegTests'), action('ANOVA', 'distribution:ANOVA'), action('ANOVA2-Way', 'distribution:ANOVA2way'),
     ], '4'),
   ], '4'),
-  group('Table', ['Switch to Function Table', 'Select Function', 'Edit Function Table Settings',
-    'Delete Column', 'Edit Function Expression'].map(label => unavailable(label)), '5'),
+  group('Table', [
+    action('Switch to Function Table', 'sheet-table-toggle', '1'),
+    action('Select Function', 'sheet-table-select', '2'),
+    action('Edit Function Table Settings', 'sheet-table-settings', '3'),
+    action('Delete Column', 'sheet-delete-column', '4'),
+    action('Edit Function Expression', 'sheet-table-edit-expr', '5'),
+  ], '5'),
 ];
 
 export const notesMenu = [

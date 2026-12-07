@@ -521,3 +521,13 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 .program-output:empty { display: none; }
 #program-page > output { padding: 4px 10px; font-size: 12px; color: var(--muted); border-top: 1px solid #e7edf0; min-height: 24px; }
 #program-page > output[data-state="error"] { color: #b53425; }
+
+.sheet-layout { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.sheet-range-selected { background: #e6f0fc !important; }
+.sheet-capture-btn { margin-left: 2px; font-size: 11px; color: #195e75; border-radius: 3px; }
+.sheet-function-table { width: 220px; border-left: 1px solid #c5cbd1; background: #f8fafb; display: flex; flex-direction: column; overflow: auto; font-size: 12px; }
+.sheet-ft-header { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; background: #eceff2; border-bottom: 1px solid #c5cbd1; }
+.sheet-ft-close { border: 0; background: transparent; font-size: 15px; line-height: 1; padding: 0 4px; }
+.sheet-function-table table { width: 100%; border-collapse: collapse; }
+.sheet-function-table th, .sheet-function-table td { border-bottom: 1px solid #d5dbe0; border-right: 1px solid #d5dbe0; padding: 4px 6px; text-align: left; }
+.sheet-function-table input { width: 100%; border: 0; background: #fff; font: inherit; padding: 1px 3px; }
