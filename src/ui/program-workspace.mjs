@@ -1,4 +1,4 @@
-import { compileProgram, executeProgram } from '../core/program-runner.mjs';
+import { compileProgram, executeProgram, traceProgram } from '../core/program-runner.mjs';
 import { calculate } from '../core/engine.mjs';
 import { format } from '../core/values.mjs';
 
@@ -73,7 +73,7 @@ export function createProgramWorkspace(root, { update, storeVariable, getVariabl
     b.type = 'button'; b.dataset.progAction = 'debug'; b.textContent = 'Debug';
     return b;
   })());
-  outputPre.parentNode.insertBefore(debugBar, outputPre);
+  outputEl?.parentNode?.insertBefore(debugBar, outputEl);
 
   function renderDebugStep() {
     if (!debugSteps.length) { debugBar.hidden = true; return; }
@@ -93,10 +93,10 @@ export function createProgramWorkspace(root, { update, storeVariable, getVariabl
       debugSteps = steps;
       debugIdx = 0;
       renderDebugStep();
-      if (output.length) outputPre.textContent = output.join('\n');
-      status.textContent = error ? 'Debug error: ' + error : `Debug: ${steps.length} step(s).`;
+      if (output.length && outputEl) outputEl.textContent = output.join('\n');
+      setStatus(error ? 'Debug error: ' + error : `Debug: ${steps.length} step(s).`, Boolean(error));
     } catch (err) {
-      status.textContent = err.message;
+      setStatus(err.message, true);
     }
   }
 
