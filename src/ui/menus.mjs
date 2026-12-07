@@ -43,7 +43,7 @@ const distributions = group('Distributions', [
 function listOperations(key) {
   return group('List Operations', [
     command('Augment', 'augment'), command('Cumulative Sum', 'cumulativeSum'), command('Difference List', 'ΔList'),
-    command('Dimension', 'dim'), command('New List', 'newList'), command('Shift', 'shift'), command('Rotate', 'rotate'),
+    command('Dimension', 'dim'), command('New List', 'newList'), command('Sequence Generator', 'seqGen'), command('Shift', 'shift'), command('Rotate', 'rotate'),
   ], key);
 }
 
@@ -93,7 +93,8 @@ export const calculatorMenu = [
     command('Normal Line', 'normalLine', 'A'), command('Arc Length', 'arcLen', 'B'), group('Series', [
       command('Taylor Polynomial', 'taylor'), command('Series', 'series'), command('Dominant Term', 'dominantTerm'),
     ], 'C'),
-    command('Differential Equation Solver', 'deSolve', 'D'), command('Implicit Differentiation', 'impDif', 'E'), group('Numerical Calculations', [
+    command('Differential Equation Solver', 'deSolve', 'D'), command('Euler Method', 'euler'), command('Runge-Kutta 2/3', 'rk23'),
+    command('Implicit Differentiation', 'impDif', 'E'), group('Numerical Calculations', [
       command('Numerical Derivative', 'nDerivative'), command('Numerical Integral', 'nInt'),
       command('Numerical Function Minimum', 'nfMin'), command('Numerical Function Maximum', 'nfMax'),
     ], 'F'),
@@ -141,9 +142,27 @@ export const calculatorMenu = [
     command('Simultaneous', 'simult', '6'), command('Identity', 'identity'),
     command('Dot Product', 'dotP'), command('Cross Product', 'crossP'),
     command('Norm', 'norm'), command('Unit Vector', 'unitV'),
+    command('Eigenvalues', 'eigVl'), command('Eigenvectors', 'eigVc'),
     command('Characteristic Polynomial', 'charPoly'), command('Construct Matrix', 'constructMat'),
   ], '7'),
-  unavailable('Finance', '8'), unavailable('Functions & Programs', '9'),
+  group('Finance', [
+    group('TVM Functions', [
+      command('Number of Periods (N)', 'tvmN', '1'), command('Interest Rate (I)', 'tvmI', '2'),
+      command('Present Value (PV)', 'tvmPV', '3'), command('Payment (Pmt)', 'tvmPmt', '4'),
+      command('Future Value (FV)', 'tvmFV', '5'),
+    ], '1'),
+    group('Amortization', [
+      command('Amortization Table', 'amortTbl', '1'), command('Balance', 'bal', '2'),
+      command('Sum of Interest', 'ΣInt', '3'), command('Sum of Principal', 'ΣPrn', '4'),
+    ], '2'),
+    group('Cash Flows', [
+      command('Net Present Value', 'npv', '1'), command('Internal Rate of Return', 'irr', '2'),
+      command('Modified IRR', 'mirr', '3'),
+    ], '3'),
+    group('Interest Conversion', [
+      command('Nominal to Effective', 'eff', '1'), command('Effective to Nominal', 'nom', '2'),
+    ], '4'),
+  ], '8'), unavailable('Functions & Programs', '9'),
 ];
 
 const graphSettings = [

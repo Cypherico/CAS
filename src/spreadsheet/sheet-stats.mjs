@@ -3,7 +3,7 @@ import { real, numeric, approximate } from '../core/numbers.mjs';
 import { sheetRegression } from './sheet-regression.mjs';
 
 export const sheetAnalysisTitles = {
-  one: 'One-Variable Statistics', two: 'Two-Variable Statistics',
+  one: 'One-Variable Statistics', fivenum: 'Five-Number Summary', two: 'Two-Variable Statistics',
   'linear-mx': 'Linear Regression (mx+b)', 'linear-ab': 'Linear Regression (a+bx)',
   medmed: 'Median-Median Line', quadratic: 'Quadratic Regression', cubic: 'Cubic Regression',
   quartic: 'Quartic Regression', power: 'Power Regression', exponential: 'Exponential Regression',
@@ -44,8 +44,18 @@ export function sheetStatistics(kind, x, y, freq) {
     const slope = xy / xx, intercept = means.y - slope * means.x;
     result.push(...(kind === 'linear-mx' ? [['m', slope], ['b', intercept]] : [['a', intercept], ['b', slope]]),
       ['r²', corr ** 2], ['r', corr]);
-  } else if (kind !== 'one' && kind !== 'two') {
+  } else if (kind !== 'one' && kind !== 'two' && kind !== 'fivenum') {
     result.push(...sheetRegression(kind, rows));
+  } else if (kind === 'fivenum') {
+    const sorted = rows.slice().sort((a, b) => a.x - b.x);
+    const at = rank => {
+      let end = 0;
+      return sorted.find(row => (end += row.weight) > rank).x;
+    };
+    const middle = (start, length) => at(start + Math.floor((length - 1) / 2)) / 2 + at(start + Math.floor(length / 2)) / 2;
+    const half = Math.floor(n / 2);
+    result.push(['minX', at(0)], ['Q₁x', half ? middle(0, half) : at(0)],
+      ['Median x', middle(0, n)], ['Q₃x', half ? middle(n - half, half) : at(0)], ['maxX', at(n - 1)]);
   } else {
     for (const axis of y ? ['x', 'y'] : ['x']) {
       const sorted = rows.slice().sort((a, b) => a[axis] - b[axis]);

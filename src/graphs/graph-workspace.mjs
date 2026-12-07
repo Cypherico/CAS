@@ -1,5 +1,5 @@
 import { dataModel } from '../spreadsheet/data.mjs';
-import { analyzeGraph, evaluateGraph, graphDisplay, graphFunction, graphHoles, graphInput, graphMeasurement, graphNumber, graphParameters, graphRelation, graphScope, graphSnap, graphWindow, sampleCurve, sampleGraph, tangentSegment, validSlider, validWindow, zoomWindow } from './graph.mjs';
+import { analyzeGraph, evaluateGraph, graphDisplay, graphEntry, graphFunction, graphHoles, graphInput, graphMeasurement, graphNumber, graphParameters, graphRelation, graphScope, graphSnap, graphWindow, sampleCurve, sampleGraph, sampleParametric, samplePolar, sampleSlopeField, tangentSegment, validSlider, validWindow, zoomWindow } from './graph.mjs';
 import { approximate } from '../core/numbers.mjs';
 import { contextualTemplate, editMathText, mathClickSelection, paintMathEntry, spatialExpression, structuralDeletion, templateContext } from '../ui/templates.mjs';
 import { calculatorSpelling, correctCommandSpelling, spellingReviewMessage } from '../ui/editor.mjs';
@@ -171,8 +171,12 @@ export function createGraphWorkspace(host, onChange) {
     for (const [index, source] of data.expressions.entries()) {
       if (!source.trim()) continue;
       try {
-        const { boundary, relation } = graphRelation(source);
-        compiled.push({ index, fn: graphFunction(boundary, scope, settings), source, relation });
+        const parsed = graphEntry(source);
+        if (parsed.kind === 'parametric' || parsed.kind === 'polar' || parsed.kind === 'slopefield') {
+          compiled.push({ index, source, ...parsed, scope });
+        } else {
+          compiled.push({ index, fn: graphFunction(parsed.boundary, scope, settings), source, relation: parsed.relation, kind: parsed.kind });
+        }
       }
       catch (error) { compileErrors.push('f' + (index + 1) + ' · ' + error.message); }
     }
@@ -269,9 +273,42 @@ export function createGraphWorkspace(host, onChange) {
     }
     curves = [];
     const errors = [...compileErrors], outside = [];
-    for (const { index, source, fn, relation } of compiled) {
+    for (const entryItem of compiled) {
+      const { index, source, fn, relation, kind } = entryItem;
       const hidden = data.hiddenCurves?.includes(index);
       if (hidden && toolMode !== 'visibility') continue;
+      if (kind === 'parametric' || kind === 'polar') {
+        try {
+          const points = kind === 'parametric'
+            ? sampleParametric(entryItem.x, entryItem.y, entryItem.scope, settings)
+            : samplePolar(entryItem.r, entryItem.scope, settings);
+          let path = '', prevPt = null;
+          for (const pt of points) {
+            if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) { prevPt = null; continue; }
+            const px = x(pt.x), py = y(pt.y);
+            const jump = prevPt && (Math.hypot(px - x(prevPt.x), py - y(prevPt.y)) > Math.max(width, height) * 0.9);
+            path += (prevPt && !jump ? 'L' : 'M') + px.toFixed(1) + ' ' + py.toFixed(1);
+            prevPt = pt;
+          }
+          if (path) plot.append(svg('path', { d: path, stroke: colors[index], 'data-curve-index': index,
+            class: 'plot-curve' + (hidden ? ' plot-curve-hidden' : '') }));
+        } catch (error) {
+          errors.push('f' + (index + 1) + ' · ' + error.message);
+        }
+        continue;
+      }
+      if (kind === 'slopefield') {
+        try {
+          const segments = sampleSlopeField(entryItem.expr, entryItem.scope, settings, data.window);
+          const d = segments.map(({ x1, y1, x2, y2 }) =>
+            'M' + x(x1).toFixed(1) + ' ' + y(y1).toFixed(1) + 'L' + x(x2).toFixed(1) + ' ' + y(y2).toFixed(1)).join('');
+          if (d) plot.append(svg('path', { d, stroke: colors[index], 'data-curve-index': index,
+            class: 'plot-curve plot-slopefield' + (hidden ? ' plot-curve-hidden' : '') }));
+        } catch (error) {
+          errors.push('f' + (index + 1) + ' · ' + error.message);
+        }
+        continue;
+      }
       try {
         let path = '', previous;
         const shadeSegments = [];
@@ -280,7 +317,14 @@ export function createGraphWorkspace(host, onChange) {
         for (const point of samples) {
           const coordinate = x(point.x).toFixed(1) + ' ' + Math.max(-height, Math.min(height * 2, y(point.y))).toFixed(1);
           if (Number.isFinite(point.y)) {
-            const continuous = Number.isFinite(previous?.y);
+            let continuous = Number.isFinite(previous?.y);
+            if (continuous && Math.abs(y(point.y) - y(previous.y)) > height * 0.8) {
+              const middle = evaluateGraph(fn, (point.x + previous.x) / 2);
+              const expected = point.y / 2 + previous.y / 2;
+              const nonMonotonic = Number.isFinite(middle) && (point.y - middle) * (middle - previous.y) < 0;
+              continuous = Number.isFinite(middle) && !nonMonotonic &&
+                Math.abs(middle - expected) < Math.abs(point.y - previous.y) * 0.35;
+            }
             path += (continuous ? 'L' : 'M') + coordinate;
             if (relation) {
               const px = x(point.x), py = y(point.y);
