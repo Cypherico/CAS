@@ -42,8 +42,8 @@ const distributions = group('Distributions', [
 
 function listOperations(key) {
   return group('List Operations', [
-    command('Augment', 'augment'), command('Cumulative Sum', 'cumulativeSum'),
-    command('Dimension', 'dim'), command('New List', 'newList'),
+    command('Augment', 'augment'), command('Cumulative Sum', 'cumulativeSum'), command('Difference List', 'ΔList'),
+    command('Dimension', 'dim'), command('New List', 'newList'), command('Shift', 'shift'), command('Rotate', 'rotate'),
   ], key);
 }
 
@@ -59,6 +59,8 @@ export const calculatorMenu = [
       command('Proper Fraction', 'propFrac'), command('Common Denominator', 'comDenom'),
     ], '7'), group('Number Tools', [
       command('Round', 'round'), command('Floor', 'floor'), command('Ceiling', 'ceiling'),
+      command('Integer Part', 'iPart'), command('Fractional Part', 'fPart'), command('Integer Division', 'intDiv'),
+      command('Exact', 'exact'), command('Is Prime', 'isPrime'),
     ], '8'), group('Complex Number Tools', [
       command('Conjugate', 'conj'), command('Real Part', 'real'), command('Imaginary Part', 'imag'),
       command('Angle', 'angle'), command('Magnitude', 'abs'),
@@ -72,13 +74,13 @@ export const calculatorMenu = [
     group('Polynomial Tools', [
       command('Polynomial Roots', 'polyRoots'), command('Polynomial Coefficients', 'polyCoeffs'),
       command('Polynomial Degree', 'polyDegree'), command('Polynomial Evaluation', 'polyEval'),
-      command('Polynomial Quotient', 'polyQuotient'), command('Polynomial Remainder', 'polyRemainder'),
+      command('Polynomial Quotient', 'polyQuotient'), command('Polynomial Remainder', 'polyRemainder'), command('Polynomial GCD', 'polyGcd'),
     ], '8'),
     group('Fraction Tools', [
       command('Proper Fraction', 'propFrac'), command('Common Denominator', 'comDenom', '4'),
     ], '9'), group('Convert Expression', [command('Approximate', 'approx'), command('Approximate Rational', 'approxRational')], 'A'),
     group('Trigonometry', [command('Expand', 'tExpand', '1'), command('Collect', 'tCollect', '2')], 'B'),
-    group('Complex', [command('Solve', 'cSolve'), command('Zeros', 'cZeros'), command('Polynomial Roots', 'cPolyRoots')], 'C'),
+    group('Complex', [command('Solve', 'cSolve'), command('Factor', 'cFactor'), command('Zeros', 'cZeros'), command('Polynomial Roots', 'cPolyRoots')], 'C'),
     group('Extract', [
       command('Numerator', 'getNum', '1'), command('Denominator', 'getDenom', '2'),
       command('Left', 'left', '3'), command('Right', 'right', '4'),
@@ -108,7 +110,9 @@ export const calculatorMenu = [
       .concat(action('Multiple Linear Regression', 'distribution:MultReg')), '1'),
     action('Stat Results', 'emit:stat.results', '2'),
     group('List Math', [
-      command('Mean', 'mean'), command('Median', 'median'), command('Sum', 'sum'), command('Product', 'product'),
+      command('Minimum', 'min'), command('Maximum', 'max'), command('Mean', 'mean'), command('Median', 'median'),
+      command('Sum', 'sum'), command('Product', 'product'), command('Count', 'count'),
+      command('Count If', 'countIf'), command('Sum If', 'sumIf'),
       command('Sample Standard Deviation', 'stDevSamp'), command('Population Standard Deviation', 'stDevPop'),
       command('Sample Variance', 'varSamp'), command('Population Variance', 'varPop'),
     ], '3'),
@@ -137,6 +141,7 @@ export const calculatorMenu = [
     command('Simultaneous', 'simult', '6'), command('Identity', 'identity'),
     command('Dot Product', 'dotP'), command('Cross Product', 'crossP'),
     command('Norm', 'norm'), command('Unit Vector', 'unitV'),
+    command('Characteristic Polynomial', 'charPoly'), command('Construct Matrix', 'constructMat'),
   ], '7'),
   unavailable('Finance', '8'), unavailable('Functions & Programs', '9'),
 ];
@@ -215,7 +220,9 @@ export const sheetMenu = [
       command('Number', 'rand'), command('Integer', 'randInt'), command('Normal', 'randNorm'), command('Binomial', 'randBin'),
     ], '5'),
     group('List Math', [
-      command('Mean', 'mean'), command('Median', 'median'), command('Sum', 'sum'), command('Product', 'product'),
+      command('Minimum', 'min'), command('Maximum', 'max'), command('Mean', 'mean'), command('Median', 'median'),
+      command('Sum', 'sum'), command('Product', 'product'), command('Count', 'count'),
+      command('Count If', 'countIf'), command('Sum If', 'sumIf'),
       command('Sample Standard Deviation', 'stDevSamp'), command('Population Standard Deviation', 'stDevPop'),
     ], '6'),
     listOperations('7'),

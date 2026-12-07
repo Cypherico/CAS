@@ -341,6 +341,45 @@ function factorWithParameter(value, variable) {
   return combine('*', result, fromCoefficients(terms, variable));
 }
 
+function linearFactor(variable, root) {
+  const parts = complexParts(root);
+  if (parts) {
+    let expr = combine('-', variable, parts.re);
+    if (!zero(parts.im)) {
+      const negIm = parts.im.type === 'exact' ? BigInt(parts.im.n) < 0n : parts.im.value < 0;
+      const absIm = negIm ? minus(parts.im) : parts.im;
+      const imagTerm = absIm.type === 'exact' && absIm.n === '1' && absIm.d === '1'
+        ? constant('i') : combine('*', absIm, constant('i'));
+      expr = combine(negIm ? '+' : '-', expr, imagTerm);
+    }
+    return expr;
+  }
+  return combine('-', variable, root);
+}
+
+function cFactorPolynomial(p, variable, mode) {
+  if (p.length <= 2) return fromCoefficients(p, variable);
+  const { roots, unresolved } = rootsOf(clearDenominators(p), true, mode);
+  if (!roots.length) return fromCoefficients(p, variable);
+  const grouped = [];
+  for (const root of roots) {
+    const key = JSON.stringify(root);
+    const prev = grouped.find(item => item.key === key);
+    if (prev) prev.multiplicity++;
+    else grouped.push({ key, root, multiplicity: 1 });
+  }
+  let result = p.at(-1);
+  for (const { root, multiplicity } of grouped) {
+    const factor = linearFactor(variable, root);
+    const powered = multiplicity === 1 ? factor : operation('^', factor, exact(BigInt(multiplicity)));
+    result = combine('*', result, powered);
+  }
+  if (unresolved && unresolved.length > 1) {
+    const monic = unresolved.map(n => exact(n, unresolved.at(-1)));
+    result = combine('*', result, fromCoefficients(monic, variable));
+  }
+  return result;
+}
 
 function satisfies(op, sign) {
   switch (op) {
@@ -636,6 +675,12 @@ export function polynomialCommand(name, value, variable, bounds = [], { mode } =
     if (!bounds.length) return fromCoefficients(integrated, variable);
     const evaluateAt = x => integrated.reduceRight((acc, c) => combine('+', combine('*', acc, x), c), z);
     return combine('-', evaluateAt(bounds[1]), evaluateAt(bounds[0]));
+  }
+  if (name === 'cfactor') return cFactorPolynomial(p, variable, mode);
+  if (name === 'polygcd') {
+    const q = coefficients(bounds[0], variable);
+    const g = polynomialGcd(clearDenominators(p), clearDenominators(q));
+    return fromCoefficients(g.map(c => exact(c, g.at(-1))), variable);
   }
   throw new TypeError('Unknown polynomial command.');
 }

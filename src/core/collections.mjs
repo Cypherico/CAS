@@ -1,16 +1,17 @@
 import { approximate, exact, integer, numeric, real } from './numbers.mjs';
-import { combine, constant, list, squareRoot, zero } from './values.mjs';
+import { combine, constant, list, operation, squareRoot, undefValue, zero } from './values.mjs';
 
 export const collectionCommands = {
-  augment: [2], colaugment: [2], coldim: [1], colnorm: [1], crossp: [2], cumulativesum: [1],
-  det: [1, 2], diag: [1], dim: [1], dotp: [2], identity: [1], listtomat: [1, 2], mattolist: [1], mean: [1, 2], median: [1, 2],
-  mrow: [3], mrowadd: [4], newlist: [1], newmat: [2], norm: [1], product: [1, 2, 3], ref: [1, 2],
-  rowadd: [3], rowdim: [1], rownorm: [1], rowswap: [3], rref: [1, 2], simult: [2, 3], stdevpop: [1, 2], stdevsamp: [1, 2],
+  augment: [2], charpoly: [2], colaugment: [2], coldim: [1], colnorm: [1], count: [1], crossp: [2], cumulativesum: [1],
+  deltalist: [1], det: [1, 2], diag: [1], dim: [1], dotp: [2], frequency: [2], identity: [1], listtomat: [1, 2], mattolist: [1],
+  max: [1, 2], mean: [1, 2], median: [1, 2], min: [1, 2], mrow: [3], mrowadd: [4], newlist: [1], newmat: [2], norm: [1],
+  product: [1, 2, 3], ref: [1, 2], rotate: [1, 2], rowadd: [3], rowdim: [1], rownorm: [1], rowswap: [3], rref: [1, 2],
+  shift: [1, 2], simult: [2, 3], stdevpop: [1, 2], stdevsamp: [1, 2],
   submat: [1, 2, 3, 4, 5], sum: [1, 2, 3], unitv: [1], varpop: [1, 2], varsamp: [1, 2],
 };
 export const collectionLabels = {
-  colaugment: 'colAugment', coldim: 'colDim', colnorm: 'colNorm', crossp: 'crossP', cumulativesum: 'cumulativeSum',
-  dotp: 'dotP', listtomat: 'list►mat', mattolist: 'mat►list', mrow: 'mRow', mrowadd: 'mRowAdd', newlist: 'newList', newmat: 'newMat',
+  charpoly: 'charPoly', colaugment: 'colAugment', coldim: 'colDim', colnorm: 'colNorm', crossp: 'crossP', cumulativesum: 'cumulativeSum',
+  deltalist: 'ΔList', dotp: 'dotP', listtomat: 'list►mat', mattolist: 'mat►list', mrow: 'mRow', mrowadd: 'mRowAdd', newlist: 'newList', newmat: 'newMat',
   rowadd: 'rowAdd', rowdim: 'rowDim', rownorm: 'rowNorm', rowswap: 'rowSwap', stdevpop: 'stDevPop', stdevsamp: 'stDevSamp',
   submat: 'subMat', unitv: 'unitV', varpop: 'varPop', varsamp: 'varSamp',
 };
@@ -471,6 +472,100 @@ export function calculateCollection(name, args, { approximate: forceApproximate 
         return items.map(value => (sum = add(sum, value)));
       };
       return isList(a) ? list(cumulative(a.items)) : matrix(columns(columns(rowsOf(a)).map(cumulative)));
+    }
+    case 'deltalist': {
+      if (!isList(a)) throw new TypeError('Expected a list.');
+      return list(a.items.slice(1).map((item, i) => sub(item, a.items[i])));
+    }
+    case 'shift':
+    case 'rotate': {
+      if (!isList(a)) throw new TypeError('Expected a list.');
+      const len = a.items.length;
+      const n = b ? Number(integer(b)) : -1;
+      if (!len) return list([]);
+      if (name === 'rotate') {
+        const k = ((n % len) + len) % len;
+        return list([...a.items.slice(len - k), ...a.items.slice(0, len - k)]);
+      }
+      if (Math.abs(n) >= len) return list(Array(len).fill(undefValue()));
+      if (n >= 0) return list([...Array(n).fill(undefValue()), ...a.items.slice(0, len - n)]);
+      return list([...a.items.slice(-n), ...Array(-n).fill(undefValue())]);
+    }
+    case 'count': {
+      const items = isList(a) ? a.items : rowsOf(a).flat();
+      return quantity(items.filter(item => item.type !== 'void' && item.type !== 'undef').length);
+    }
+    case 'frequency': {
+      if (!isList(a) || !isList(b)) throw new TypeError('frequency expects two lists.');
+      if (a.items.some(item => !numeric(item)) || b.items.some(item => !numeric(item))) {
+        throw new TypeError('frequency expects real numeric lists.');
+      }
+      const bins = b.items.map(real);
+      for (let i = 1; i < bins.length; i++) {
+        if (bins[i] < bins[i - 1]) throw new RangeError('Bin boundaries must be nondecreasing.');
+      }
+      const counts = Array(bins.length + 1).fill(0n);
+      for (const item of a.items) {
+        const x = real(item);
+        const idx = bins.findIndex(bound => x <= bound);
+        counts[idx === -1 ? bins.length : idx]++;
+      }
+      return list(counts.map(c => exact(c)));
+    }
+    case 'min':
+    case 'max': {
+      const pick = (x, y) => {
+        if (!numeric(x) || !numeric(y)) throw new TypeError('Expected real numeric values.');
+        const takeSecond = name === 'min' ? combine('<', y, x).value : combine('>', y, x).value;
+        return takeSecond ? y : x;
+      };
+      if (!b) {
+        if (isList(a)) {
+          if (!a.items.length) throw new RangeError('Expected a nonempty list.');
+          return a.items.reduce(pick);
+        }
+        return matrix([columns(rowsOf(a)).map(col => col.reduce(pick))]);
+      }
+      if (isList(a) && isList(b)) {
+        if (a.items.length !== b.items.length) dimensionError();
+        return list(a.items.map((item, i) => pick(item, b.items[i])));
+      }
+      if (isMatrix(a) && isMatrix(b)) {
+        const ra = rowsOf(a), rb = rowsOf(b);
+        if (ra.length !== rb.length || ra[0].length !== rb[0].length) dimensionError();
+        return matrix(ra.map((row, i) => row.map((item, j) => pick(item, rb[i][j]))));
+      }
+      if (isList(a)) return list(a.items.map(item => pick(item, b)));
+      if (isList(b)) return list(b.items.map(item => pick(a, item)));
+      if (isMatrix(a)) return matrix(rowsOf(a).map(row => row.map(item => pick(item, b))));
+      if (isMatrix(b)) return matrix(rowsOf(b).map(row => row.map(item => pick(a, item))));
+      return pick(a, b);
+    }
+    case 'charpoly': {
+      const rows = squareRows(a);
+      if (b?.type !== 'symbol') throw new TypeError('Expected a variable name.');
+      const n = rows.length;
+      const coeffs = Array(n + 1).fill(zeroValue);
+      coeffs[n] = oneValue;
+      let m = Array.from({ length: n }, () => Array(n).fill(zeroValue));
+      const id = identityRows(n);
+      for (let k = 1; k <= n; k++) {
+        const am = matrixProduct(rows, m);
+        const ck = coeffs[n - k + 1];
+        m = am.map((row, i) => row.map((val, j) => add(val, mul(ck, id[i][j]))));
+        const prod = matrixProduct(rows, m);
+        const trace = prod.reduce((sum, row, i) => add(sum, row[i]), zeroValue);
+        coeffs[n - k] = div(neg(trace), quantity(k));
+      }
+      let poly = zeroValue;
+      for (let i = n; i >= 0; i--) {
+        if (zero(coeffs[i])) continue;
+        const negative = numeric(coeffs[i]) && real(coeffs[i]) < 0;
+        const mag = negative && !zero(poly) ? neg(coeffs[i]) : coeffs[i];
+        const term = i === 0 ? mag : i === 1 ? mul(mag, b) : mul(mag, operation('^', b, quantity(i)));
+        poly = zero(poly) ? term : negative ? sub(poly, term) : add(poly, term);
+      }
+      return poly;
     }
     default: throw new TypeError('Unknown collection command: ' + name + '.');
   }

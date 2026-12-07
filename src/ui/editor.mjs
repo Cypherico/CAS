@@ -3,7 +3,7 @@ import { catalog, commands } from '../core/engine.mjs';
 const pairs = { '(': ')', '[': ']', '{': '}' };
 const closers = Object.values(pairs);
 const openers = Object.fromEntries(Object.entries(pairs).map(([open, close]) => [close, open]));
-const tokens = /"(?:[^"\\]|\\.)*(?:"|$)|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[\p{L}_][\p{L}\p{M}\d_.]*|[^]/giu;
+const tokens = /"(?:[^"\\]|\\.)*(?:"|$)|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[\p{L}_][\p{L}\p{M}\d_.►]*|[^]/giu;
 
 export const statementCommands = ['define', 'DelVar', 'zInterval_1Prop'];
 const commandCase = new Map([...catalog, ...statementCommands].map(name => [name.toLowerCase(), name]));
