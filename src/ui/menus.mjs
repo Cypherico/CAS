@@ -270,6 +270,12 @@ export const documentMenu = [
     ], '6'),
   ]),
   action('Document Settings…', 'settings'),
+  group('Tools', [
+    group('CAS Tutor', [
+      action('Open / Toggle Tutor', 'tutor:toggle', '1'),
+      action('API Setup…', 'tutor:setup', '2'),
+    ], '1'),
+  ]),
 ];
 
 export const trigMenu = ['sin', 'cos', 'tan', 'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh']

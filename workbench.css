@@ -546,3 +546,44 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
   grid-row: auto !important; grid-column: auto !important;
 }
 .paper.paper-split > section.pane-active { border-color: #195e75; box-shadow: 0 0 0 1px #195e7533; }
+
+#workbench:has(#tutor-sidebar:not([hidden])) {
+  grid-template-columns: clamp(336px, 29vw, 396px) minmax(0, 1fr) 310px;
+}
+.tutor-sidebar {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: #f7f9fa; border-left: 1px solid var(--border);
+}
+.tutor-sidebar[hidden] { display: none; }
+.tutor-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 10px; background: #e5eaed; border-bottom: 1px solid var(--border); font-size: 13px;
+}
+.tutor-header-actions { display: flex; gap: 4px; }
+.tutor-header-actions button {
+  border: 1px solid var(--border); background: #fff; border-radius: 4px; padding: 2px 7px; font-size: 12px;
+}
+.tutor-messages {
+  flex: 1; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 13px;
+}
+.tutor-empty, .tutor-note { color: var(--muted); font-size: 12px; margin: 0; line-height: 1.4; }
+.tutor-msg { padding: 8px 10px; border-radius: 6px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.tutor-msg-user { background: #dce8fa; align-self: flex-end; max-width: 90%; }
+.tutor-msg-assistant { background: #fff; border: 1px solid var(--border); align-self: flex-start; max-width: 96%; }
+.tutor-cmd {
+  display: inline-block; margin: 1px 2px; padding: 1px 5px; border: 1px solid #b9cef0;
+  border-radius: 4px; background: #edf3fc; color: #195e75; font: 12px ui-monospace, monospace;
+}
+.tutor-cmd:hover { background: #dce8fa; }
+.tutor-status { padding: 0 10px; font-size: 12px; color: var(--muted); min-height: 16px; }
+.tutor-form { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); background: #fff; }
+.tutor-form textarea {
+  flex: 1; resize: none; border: 1px solid var(--border); border-radius: 4px; padding: 5px 7px; font: 13px system-ui;
+}
+.tutor-form button {
+  border: 1px solid #195e75; background: #195e75; color: #fff; border-radius: 4px; padding: 0 10px; font-size: 13px;
+}
+.tutor-dialog form { display: grid; gap: 10px; min-width: 320px; }
+.tutor-dialog label { display: grid; gap: 4px; font-size: 13px; }
+.tutor-dialog input { border: 1px solid var(--border); border-radius: 4px; padding: 5px 8px; font: 13px system-ui; }
+.tutor-wipe { margin-right: auto; color: #a04a39; }

@@ -6,6 +6,7 @@ import { createNotesWorkspace } from './notes-workspace.mjs';
 import { createGeometryWorkspace } from './geometry-workspace.mjs';
 import { createWidgetWorkspace } from './widget-workspace.mjs';
 import { createProgramWorkspace } from './program-workspace.mjs';
+import { createTutorSidebar } from './tutor-sidebar.mjs';
 import { calculate, catalog, systemVariableError } from '../core/engine.mjs';
 import { controls } from '../core/controls.mjs';
 import { activePaneOf, createSession, pageOf, pagePanes, problemOf, reduce } from '../core/session.mjs';
@@ -106,6 +107,19 @@ const programPage = createProgramWorkspace($('program-page'), {
   getSettings: () => state.document.settings,
 });
 const onProgram = () => Boolean(activePaneOf(pageOf(state)).program);
+const tutorSidebar = createTutorSidebar($('tutor-sidebar'), () => {
+  const pane = activePaneOf(pageOf(state));
+  return {
+    appName: pageTitle(pane),
+    angle: state.document.settings.angle,
+    mode: state.document.settings.mode,
+  };
+}, cmd => {
+  if (onPython()) { python.insert(cmd); return; }
+  if (onSheet()) { sheet.insert(cmd, cmd.length); return; }
+  dispatch({ type: 'insert', text: cmd, offset: cmd.length });
+  focusEntry();
+});
 const onData = () => Boolean(activePaneOf(pageOf(state)).data);
 const pageTitle = page => page.graph ? 'Graphs' : page.sheet ? 'Lists & Spreadsheet' : page.data ? 'Data & Statistics' : page.python ? 'Python' : page.notes ? 'Notes' : page.geometry ? 'Geometry' : page.widget ? 'Widget' : page.program ? 'Program Editor' : 'Calculator';
 let lastVariables, lastSheets = [], lastPrefs, derived;
@@ -1328,6 +1342,8 @@ function named(action) {
       setState({ ...state, notice: 'Exported cas-view.svg.' });
       return;
     }
+    case 'tutor:toggle': tutorSidebar.toggle(); return;
+    case 'tutor:setup': tutorSidebar.openSetup(); return;
     case 'export-markdown': {
       const pane = activePaneOf(pageOf(state));
       const md = pane.notes ? exportNotesMarkdown(pane.notes) : exportCalculatorMarkdown(pane.history, state.document.settings.digits);
