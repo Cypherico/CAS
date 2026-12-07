@@ -278,6 +278,7 @@ export const documentMenu = [
       action('Python', 'pane-app:python', 'A'),
     ], '6'),
   ]),
+  action('Variables…', 'variables-manager'),
   action('Document Settings…', 'settings'),
   group('Tools', [
     group('CAS Tutor', [
@@ -332,6 +333,7 @@ export const sheetMenu = [
     ], '6'),
     listOperations('7'),
     action('Summary Plot', 'sheet-summary', '8'), action('Quick Graph', 'sheet-quick', '9'),
+    action('Import CSV…', 'sheet-import-csv'), action('Export CSV', 'sheet-export-csv'),
   ], '3'),
   group('Statistics', [
     group('Stat Calculations', [

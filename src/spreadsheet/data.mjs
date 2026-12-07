@@ -476,3 +476,55 @@ export function evaluateCaptureValue(expr, variables = {}, settings = {}) {
   if (val.type === 'undef') throw new Error('Expression evaluated to undef.');
   return val;
 }
+
+export function parseCsvToSheetCells(csvText, existingCells = {}) {
+  const lines = String(csvText ?? '').replace(/\r\n?/g, '\n').split('\n');
+  while (lines.length && !lines.at(-1).trim()) lines.pop();
+  const cells = { ...existingCells };
+  for (let r = 0; r < Math.min(lines.length, sheetHeight); r++) {
+    const row = [];
+    let cur = '', inQuotes = false;
+    const line = lines[r];
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+      else if (ch === '"') inQuotes = !inQuotes;
+      else if (ch === ',' && !inQuotes) { row.push(cur.trim()); cur = ''; }
+      else cur += ch;
+    }
+    row.push(cur.trim());
+    for (let c = 0; c < Math.min(row.length, sheetWidth); c++) {
+      const key = columnLetter(c).toLowerCase() + (r + 1);
+      if (row[c]) cells[key] = row[c].slice(0, 2048);
+      else delete cells[key];
+    }
+  }
+  return cells;
+}
+
+export function exportSheetToCsv(sheet, values = null, page = 0, digits = 6) {
+  let maxRow = 0, maxCol = 0;
+  for (const key of Object.keys(sheet.cells ?? {})) {
+    const c = key.charCodeAt(0) - 97 + 1;
+    const r = Number(key.slice(1));
+    if (c > maxCol) maxCol = c;
+    if (r > maxRow) maxRow = r;
+  }
+  if (!maxRow || !maxCol) return '';
+  const esc = v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  const out = [];
+  for (let r = 1; r <= maxRow; r++) {
+    const line = [];
+    for (let c = 0; c < maxCol; c++) {
+      const key = columnLetter(c).toLowerCase() + r;
+      let val = sheet.cells?.[key] ?? '';
+      if (values && !val && sheet.formulas?.[columnLetter(c).toLowerCase()]) {
+        const computed = values.read(page, key);
+        if (computed && computed.type !== 'undef') val = String(computed.value ?? '');
+      }
+      line.push(esc(String(val)));
+    }
+    out.push(line.join(','));
+  }
+  return out.join('\n');
+}

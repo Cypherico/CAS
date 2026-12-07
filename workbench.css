@@ -602,3 +602,8 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 
 .piecewise-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .piecewise-row input { padding: 4px 7px; border: 1px solid var(--border); border-radius: 4px; font: 13px ui-monospace, monospace; }
+
+.var-manager-list { display: grid; gap: 6px; max-height: 280px; overflow: auto; min-width: 340px; }
+.var-manager-row { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 12px; }
+.var-manager-val { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; }
+.var-manager-row button { padding: 2px 7px; border: 1px solid var(--border); background: #fff; border-radius: 3px; font-size: 11px; }

@@ -1405,6 +1405,76 @@ function openPiecewiseBuilder() {
   dialog.showModal();
 }
 
+
+function openVariablesManager() {
+  let dialog = document.getElementById('variables-manager-dialog');
+  if (!dialog) {
+    dialog = document.createElement('dialog');
+    dialog.id = 'variables-manager-dialog';
+    dialog.className = 'tvm-solver-dialog';
+    dialog.setAttribute('aria-label', 'Variables & Functions');
+    document.body.append(dialog);
+  }
+  const renderTable = () => {
+    const problem = problemOf(state);
+    const locks = new Set(problem.locks ?? []);
+    const entries = Object.entries(problem.variables ?? {}).sort(([a], [b]) => a.localeCompare(b));
+    const form = document.createElement('form');
+    form.method = 'dialog';
+    const title = document.createElement('h2');
+    title.textContent = 'Variables & Functions';
+    const list = document.createElement('div');
+    list.className = 'var-manager-list';
+    if (!entries.length) {
+      const empty = document.createElement('p');
+      empty.className = 'tutor-empty';
+      empty.textContent = 'No variables or functions stored in this problem.';
+      list.append(empty);
+    } else {
+      for (const [name, val] of entries) {
+        const row = document.createElement('div');
+        row.className = 'var-manager-row';
+        const nm = document.createElement('strong');
+        nm.textContent = name + (val.type === 'callable' ? `(${(val.params ?? []).join(',')})` : '');
+        const preview = document.createElement('span');
+        preview.className = 'var-manager-val';
+        preview.textContent = format(val, state.document.settings.digits);
+        const lockBtn = document.createElement('button');
+        lockBtn.type = 'button';
+        lockBtn.textContent = locks.has(name) ? 'Unlock' : 'Lock';
+        lockBtn.onclick = () => {
+          const nextLocks = locks.has(name) ? [...locks].filter(x => x !== name) : [...locks, name];
+          const problems = state.document.problems.map((pr, i) => i === state.problem ? { ...pr, locks: nextLocks } : pr);
+          dispatch({ type: 'loadDocument', document: { ...state.document, problems }, problem: state.problem, page: state.page });
+          renderTable();
+        };
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.textContent = 'Del';
+        delBtn.onclick = () => {
+          const nextVars = { ...problem.variables };
+          delete nextVars[name];
+          const nextLocks = [...locks].filter(x => x !== name);
+          const problems = state.document.problems.map((pr, i) => i === state.problem ? { ...pr, variables: nextVars, locks: nextLocks } : pr);
+          dispatch({ type: 'loadDocument', document: { ...state.document, problems }, problem: state.problem, page: state.page });
+          renderTable();
+        };
+        row.append(nm, preview, lockBtn, delBtn);
+        list.append(row);
+      }
+    }
+    const actions = document.createElement('div');
+    actions.className = 'dialog-actions';
+    const closeBtn = document.createElement('button'); closeBtn.type = 'button'; closeBtn.textContent = 'Close';
+    closeBtn.onclick = () => dialog.close();
+    actions.append(closeBtn);
+    form.append(title, list, actions);
+    dialog.replaceChildren(form);
+  };
+  renderTable();
+  dialog.showModal();
+}
+
 function named(action) {
   if (action.startsWith('command:')) { insertCommand(action.slice(8)); focusEntry(); return; }
   if (onGraph() && /^graph-(toggle-(axes|entry|3d)|grid:)/.test(action)) {

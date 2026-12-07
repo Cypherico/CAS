@@ -3,7 +3,7 @@ import { approximate, numeric, real } from '../core/numbers.mjs';
 import {
   columnLetter, sheetWidth, sheetHeight, validListName, dataModel, statsColumn,
   moveSheetColumn, insertSheetCell, insertSheetRow, insertSheetColumn, deleteSheetColumn,
-  generateSequenceValues, evaluateCaptureValue,
+  generateSequenceValues, evaluateCaptureValue, parseCsvToSheetCells, exportSheetToCsv,
 } from './data.mjs';
 import { calculate } from '../core/engine.mjs';
 import { parse } from '../core/parser.mjs';
@@ -472,6 +472,34 @@ export function createSheet(root, update, quickGraph, graphBridge = null) {
   }
 
   function tool(action) {
+    if (action === 'sheet-import-csv') {
+      const picker = document.createElement('input');
+      picker.type = 'file';
+      picker.accept = '.csv,text/csv,text/plain';
+      picker.onchange = async () => {
+        const file = picker.files?.[0];
+        if (!file) return;
+        const text = await file.text();
+        const cells = parseCsvToSheetCells(text, sheet.cells);
+        count = Math.max(count, ...Object.keys(cells).map(k => Number(k.slice(1))));
+        update({ ...sheet, cells });
+        note.textContent = 'Imported ' + file.name + '.';
+      };
+      picker.click();
+      return;
+    }
+    if (action === 'sheet-export-csv') {
+      const csv = exportSheetToCsv(sheet, values, page, settings.digits);
+      if (!csv) { note.textContent = 'No spreadsheet data to export.'; return; }
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'spreadsheet.csv';
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      note.textContent = 'Exported spreadsheet.csv.';
+      return;
+    }
     if (action === 'sheet-quick') graphSelection();
     if (action === 'sheet-recalculate') update({ ...sheet });
     if (action === 'sheet-select-column') { selectedRange = null; selectColumns(currentColumn(), false); }
