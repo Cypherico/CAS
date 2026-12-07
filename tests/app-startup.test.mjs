@@ -53,7 +53,7 @@ test('app.mjs initializes and renders cleanly without top-level ReferenceError o
   for (const id of ids) elMap.set(id, makeEl());
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
-  const prevNav = globalThis.navigator;
+  const navDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const prevLs = globalThis.localStorage;
   const prevRo = globalThis.ResizeObserver;
   const prevWk = globalThis.Worker;
@@ -71,7 +71,7 @@ test('app.mjs initializes and renders cleanly without top-level ReferenceError o
       addEventListener() {},
     };
     globalThis.window = { addEventListener() {}, confirm: () => true, location: { origin: 'http://localhost' } };
-    globalThis.navigator = { platform: 'MacIntel' };
+    if (!navDesc) Object.defineProperty(globalThis, 'navigator', { value: { platform: 'MacIntel' }, configurable: true });
     globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
     globalThis.ResizeObserver = class { observe() {} };
     globalThis.Worker = class { postMessage() {} addEventListener() {} terminate() {} };
@@ -80,7 +80,7 @@ test('app.mjs initializes and renders cleanly without top-level ReferenceError o
   } finally {
     globalThis.document = prevDoc;
     globalThis.window = prevWin;
-    globalThis.navigator = prevNav;
+    if (!navDesc && Object.getOwnPropertyDescriptor(globalThis, 'navigator')) delete globalThis.navigator;
     globalThis.localStorage = prevLs;
     globalThis.ResizeObserver = prevRo;
     globalThis.Worker = prevWk;
