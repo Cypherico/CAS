@@ -28,7 +28,7 @@ const statements = new Set([
   'ztest', 'ttest', 'ztest_2samp', 'ttest_2samp', 'ztest_1prop', 'ztest_2prop',
   'χ²gof', 'chi2gof', 'χ²2way', 'chi22way', 'ftest_2samp', 'anova', 'anova2way', 'linregttest', 'multregtests',
   'zinterval', 'tinterval', 'zinterval_2samp', 'tinterval_2samp', 'zinterval_1prop', 'zinterval_2prop',
-  'linregtintervals', 'multregintervals', 'lu', 'qr',
+  'linregtintervals', 'multregintervals',
   'clear', 'setwindow', 'setcolor', 'setpen', 'drawline', 'drawrect', 'fillrect',
   'drawcircle', 'fillcircle', 'drawarc', 'fillarc', 'drawpoly', 'fillpoly', 'drawtext',
   'plotxy', 'usebuffer', 'paintbuffer',

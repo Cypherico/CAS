@@ -3,8 +3,8 @@ import { combine, constant, list, makeComplex, operation, squareRoot, undefValue
 
 export const collectionCommands = {
   augment: [2], charpoly: [2], colaugment: [2], coldim: [1], colnorm: [1], count: [1], crossp: [2], cumulativesum: [1],
-  deltalist: [1], det: [1, 2], diag: [1], dim: [1], dotp: [2], eigvc: [1], eigvl: [1], frequency: [2], identity: [1], listtomat: [1, 2], mattolist: [1],
-  max: [1, 2], mean: [1, 2], median: [1, 2], min: [1, 2], mrow: [3], mrowadd: [4], newlist: [1], newmat: [2], norm: [1],
+  deltalist: [1], det: [1, 2], diag: [1], dim: [1], dotp: [2], eigvc: [1], eigvl: [1], frequency: [2], identity: [1], listtomat: [1, 2], lu: [1], mattolist: [1], norm: [1], qr: [1], rank: [1],
+  max: [1, 2], mean: [1, 2], median: [1, 2], min: [1, 2], mrow: [3], mrowadd: [4], newlist: [1], newmat: [2],
   product: [1, 2, 3], ref: [1, 2], rotate: [1, 2], rowadd: [3], rowdim: [1], rownorm: [1], rowswap: [3], rref: [1, 2],
   shift: [1, 2], simult: [2, 3], stdevpop: [1, 2], stdevsamp: [1, 2],
   submat: [1, 2, 3, 4, 5], sum: [1, 2, 3], unitv: [1], varpop: [1, 2], varsamp: [1, 2],
@@ -733,6 +733,61 @@ export function calculateCollection(name, args, { approximate: forceApproximate 
         poly = zero(poly) ? term : negative ? sub(poly, term) : add(poly, term);
       }
       return poly;
+    }
+    case 'rank': {
+      const rows = rowsOf(a);
+      const { copy } = eliminate(rows, { reduced: true, forceApproximate });
+      const r = copy.filter(row => row.some(v => !zero(v))).length;
+      return quantity(r);
+    }
+    case 'lu': {
+      const rows = squareRows(a).map(row => row.map(real));
+      const n = rows.length;
+      const L = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => i === j ? 1 : 0));
+      const U = rows.map(r => [...r]);
+      const P = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => i === j ? 1 : 0));
+      for (let k = 0; k < n; k++) {
+        let piv = k, maxVal = Math.abs(U[k][k]);
+        for (let i = k + 1; i < n; i++) {
+          if (Math.abs(U[i][k]) > maxVal) { maxVal = Math.abs(U[i][k]); piv = i; }
+        }
+        if (piv !== k) {
+          [U[k], U[piv]] = [U[piv], U[k]];
+          [P[k], P[piv]] = [P[piv], P[k]];
+          for (let j = 0; j < k; j++) [L[k][j], L[piv][j]] = [L[piv][j], L[k][j]];
+        }
+        if (Math.abs(U[k][k]) < 1e-12) continue;
+        for (let i = k + 1; i < n; i++) {
+          const factor = U[i][k] / U[k][k];
+          L[i][k] = factor;
+          for (let j = k; j < n; j++) U[i][j] -= factor * U[k][j];
+        }
+      }
+      const toMat = m => matrix(m.map(r => r.map(approximate)));
+      return list([toMat(L), toMat(U), toMat(P)]);
+    }
+    case 'qr': {
+      const rows = rowsOf(a).map(row => row.map(real));
+      const m = rows.length, n = rows[0].length;
+      const Q = Array.from({ length: m }, () => Array(n).fill(0));
+      const R = Array.from({ length: n }, () => Array(n).fill(0));
+      const cols = Array.from({ length: n }, (_, j) => rows.map(r => r[j]));
+      for (let j = 0; j < n; j++) {
+        const v = [...cols[j]];
+        for (let i = 0; i < j; i++) {
+          let dot = 0;
+          for (let k = 0; k < m; k++) dot += Q[k][i] * v[k];
+          R[i][j] = dot;
+          for (let k = 0; k < m; k++) v[k] -= dot * Q[k][i];
+        }
+        const nrm = Math.hypot(...v);
+        R[j][j] = nrm;
+        if (nrm > 1e-12) {
+          for (let k = 0; k < m; k++) Q[k][j] = v[k] / nrm;
+        }
+      }
+      const toMat = mat => matrix(mat.map(r => r.map(approximate)));
+      return list([toMat(Q), toMat(R)]);
     }
     default: throw new TypeError('Unknown collection command: ' + name + '.');
   }
