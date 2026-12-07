@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 const root = new URL('../', import.meta.url);
 const output = process.argv[2] ? pathToFileURL(resolve(process.argv[2]) + sep) : new URL('dist/', root);
 const sourceFiles = await readdir(new URL('src/', root), { recursive: true, withFileTypes: true });
-const files = ['index.html', 'workbench.css', ...sourceFiles.filter(entry => entry.isFile() && entry.name.endsWith('.mjs')).map(entry => 'src/' + entry.parentPath.split('/src/').at(-1) + '/' + entry.name)];
+const files = ['index.html', 'workbench.css', 'manifest.webmanifest', 'icon.svg', ...sourceFiles.filter(entry => entry.isFile() && entry.name.endsWith('.mjs')).map(entry => 'src/' + entry.parentPath.split('/src/').at(-1) + '/' + entry.name)];
 const hash = createHash('sha256');
 for (const file of files) {
   const input = new URL(file, root);
