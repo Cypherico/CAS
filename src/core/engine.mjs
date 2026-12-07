@@ -13,6 +13,7 @@ import { angleScale, trig, trigNames } from '../calculus/numeric-functions.mjs';
 import { isolateElementary, reduceTrigZero, removeNonzeroFactors } from '../algebra/elementary-solver.mjs';
 import { calculateCollection, collectionElement, collectionCommands, collectionLabels, matrix, transposeMatrix } from './collections.mjs';
 import { convertQuantity, convertTemperature, unitEntry } from './units.mjs';
+import { calculateFinance, financeCommands, financeLabels } from '../finance/finance.mjs';
 
 import { distribution, distributionCommands } from '../statistics/distributions.mjs';
 import { antiderivative, containsSymbol, diffExpr, limitExpr, numericalExtrema, numericalIntegrate, numericalSlope, seqAggregate, substituteValue, tangentOrNormal, taylorExpr, seriesExpr, dominantTermExpr, impDifExpr, piecewiseIntervals, solveOdeSymbolic } from '../calculus/calculus.mjs';
@@ -35,7 +36,8 @@ export const commands = {
   gettype: [1], string: [1], instring: [2, 3], mid: [2, 3], ord: [1], char: [1], tmpcnv: [2], deltatmpcnv: [2],
   ...Object.fromEntries([...trigNames].map(name => [name, [1]])),
   d: [2, 3], derivative: [2, 3], nderivative: [2, 3], integral: [2, 3, 4], tangentline: [2, 3], normalline: [2, 3], limit: [3, 4], piecewise: null, seq: [4, 5],
-  ...distributionCommands, ...polynomial, ...collectionCommands, solve: null, csolve: null, linsolve: null,
+  ...distributionCommands, ...financeCommands, ...polynomial, ...collectionCommands,
+  euler: [6, 7], rk23: [5, 6, 7], seqgen: [5, 6, 7], solve: null, csolve: null, linsolve: null,
 };
 const constants = { e: constant('e'), infinity: constant('infinity'), i: constant('i'), pi: constant('pi'), true: truth(true), false: truth(false) };
 const reservedVariable = name => Object.hasOwn(constants, name) || name === 'ans' || (name !== 'd' && Object.hasOwn(commands, name));
@@ -65,7 +67,7 @@ const commandNames = {
   intdiv: 'intDiv', isprime: 'isPrime', iffn: 'ifFn', countif: 'countIf', sumif: 'sumIf',
   constructmat: 'constructMat', randmat: 'randMat', randpoly: 'randPoly', randsamp: 'randSamp',
   avgrc: 'avgRC', centraldiff: 'centralDiff', 'p►rx': 'P►Rx', 'p►ry': 'P►Ry', 'r►pr': 'R►Pr', 'r►pθ': 'R►Pθ',
-  gettype: 'getType', instring: 'inString', tmpcnv: 'tmpCnv', deltatmpcnv: 'ΔtmpCnv', ...collectionLabels,
+  gettype: 'getType', instring: 'inString', tmpcnv: 'tmpCnv', deltatmpcnv: 'ΔtmpCnv', seqgen: 'seqGen', ...financeLabels, ...collectionLabels,
 };
 export const catalog = Object.keys(commands).filter(name => name !== 'not').sort().map(name => commandNames[name] ?? name);
 
@@ -2090,6 +2092,114 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
               return Object.fromEntries(names.map((key, i) => [key, values[i]]));
             }, settings);
         }
+        if (name === 'euler' || name === 'rk23') {
+          const tName = variableSpec(args[1], false).name;
+          const yName = variableSpec(args[2], false).name;
+          if (tName === yName) throw new TypeError('Use distinct independent and dependent variables.');
+          const bounds = visit(args[3], ignored);
+          if (bounds.type !== 'list' || bounds.items.length !== 2) throw new TypeError('Supply {t0, tMax} bounds.');
+          const t0 = real(toApproximate(bounds.items[0])), tMax = real(toApproximate(bounds.items[1]));
+          const y0 = real(toApproximate(visit(args[4], ignored)));
+          if (![t0, tMax, y0].every(Number.isFinite)) throw new TypeError('Supply finite bounds and initial value.');
+          const dir = tMax >= t0 ? 1 : -1;
+          const rawStep = args[5] ? real(toApproximate(visit(args[5], ignored))) : (tMax - t0) / 20;
+          const step = rawStep === 0 ? (tMax - t0) / 20 : Math.abs(rawStep) * dir;
+          if (!Number.isFinite(step) || step === 0) throw new RangeError('Supply a nonzero step size.');
+          const tol = args[6] ? Math.max(1e-10, real(toApproximate(visit(args[6], ignored)))) : 1e-4;
+          const free = new Set([...ignored, tName, yName]);
+          const expr = visit(args[0], free);
+          const f = (tVal, yVal) => {
+            const val = toApproximate(resolveFunctions(substituteValue(substituteValue(expr, tName, approximate(tVal)), yName, approximate(yVal))));
+            if (!numeric(val) || !Number.isFinite(real(val))) throw new RangeError('Differential equation evaluated to a non-finite value.');
+            return real(val);
+          };
+          const ts = [t0], ys = [y0];
+          let t = t0, y = y0;
+          if (name === 'euler') {
+            for (let k = 0; k < 512 && dir * (tMax - t) > 1e-12 * Math.max(1, Math.abs(tMax)); k++) {
+              const h = dir * (t + step - tMax) > 0 ? tMax - t : step;
+              y = y + h * f(t, y);
+              t = t + h;
+              ts.push(t); ys.push(y);
+              if (k === 511 && dir * (tMax - t) > 1e-12) throw new RangeError('Euler method exceeded 512 steps.');
+            }
+          } else {
+            // Bogacki-Shampine RK23
+            let h = step;
+            for (let k = 0; k < 512 && dir * (tMax - t) > 1e-12 * Math.max(1, Math.abs(tMax)); k++) {
+              if (dir * (t + h - tMax) > 0) h = tMax - t;
+              const k1 = f(t, y);
+              const k2 = f(t + h / 2, y + (h / 2) * k1);
+              const k3 = f(t + 3 * h / 4, y + (3 * h / 4) * k2);
+              const y3 = y + h * (2 * k1 + 3 * k2 + 4 * k3) / 9;
+              if (args[5] && real(toApproximate(visit(args[5], ignored))) !== 0) {
+                t += h; y = y3; ts.push(t); ys.push(y);
+              } else {
+                const k4 = f(t + h, y3);
+                const y2 = y + h * (7 * k1 + 6 * k2 + 8 * k3 + 3 * k4) / 24;
+                const err = Math.abs(y3 - y2);
+                if (err <= tol || Math.abs(h) <= 1e-10 * Math.abs(tMax - t0)) {
+                  t += h; y = y3; ts.push(t); ys.push(y);
+                }
+                const factor = err === 0 ? 2 : Math.min(2, Math.max(0.25, 0.9 * (tol / err) ** (1 / 3)));
+                h = dir * Math.min(Math.abs(tMax - t0) / 4, Math.abs(h * factor));
+              }
+            }
+          }
+          return matrix([ts.map(approximate), ys.map(approximate)]);
+        }
+        if (name === 'seqgen') {
+          const nName = variableSpec(args[1], false).name;
+          const uName = variableSpec(args[2], false).name;
+          if (nName === uName) throw new TypeError('Use distinct index and sequence names.');
+          const bounds = visit(args[3], ignored);
+          if (bounds.type !== 'list' || bounds.items.length !== 2) throw new TypeError('Supply {n0, nMax} bounds.');
+          const n0 = Number(integer(bounds.items[0])), nMax = Number(integer(bounds.items[1]));
+          const u0Val = visit(args[4], ignored);
+          const init = u0Val.type === 'list' ? u0Val.items : [u0Val];
+          if (!init.length) throw new TypeError('Supply at least one initial term.');
+          const step = args[5] ? Number(integer(visit(args[5], ignored))) : 1;
+          if (step <= 0) throw new RangeError('Sequence step must be positive.');
+          if (nMax < n0) return list([]);
+          if (Math.floor((nMax - n0) / step) + 1 > 512) throw new RangeError('Sequence exceeds 512 items.');
+          const items = [...init];
+          const prevScopeU = scope[uName];
+          const prevN = constraints.get(nName);
+          const free = new Set(ignored);
+          free.delete(nName);
+          scope[uName] = callableValue('func', [nName], { type: 'number', value: '0' }, '');
+          // Evaluate u(k) by intercepting calls to uName during sequence generation
+          const evalWithSeq = (node, kVal) => {
+            if (node.type === 'call' && node.name === uName && node.args.length === 1) {
+              const idx = Number(integer(visit(node.args[0], free))) - n0;
+              if (idx < 0 || idx >= items.length) throw new RangeError('Sequence index out of range.');
+              return items[idx];
+            }
+            if (node.type === 'name' && node.name === uName) return items.at(-1);
+            if (node.type === 'name' && node.name === nName) return exact(BigInt(kVal));
+            if (node.type === 'binary') return combine(node.op, evalWithSeq(node.left, kVal), evalWithSeq(node.right, kVal));
+            if (node.type === 'prefix') {
+              const v = evalWithSeq(node.arg, kVal);
+              return node.op === '-' ? combine('*', exact(-1n), v) : v;
+            }
+            if (node.type === 'call') {
+              const fnArgs = node.args.map(a => evalWithSeq(a, kVal));
+              if (own(commands, node.name)) return mathFunction(node.name, fnArgs, settings);
+            }
+            return visit(node, free);
+          };
+          try {
+            for (let k = n0 + init.length * step; k <= nMax; k += step) {
+              constraints.set(nName, exact(BigInt(k)));
+              items.push(evalWithSeq(args[0], k));
+            }
+          } finally {
+            if (prevScopeU === undefined) delete scope[uName]; else scope[uName] = prevScopeU;
+            if (prevN === undefined) constraints.delete(nName); else constraints.set(nName, prevN);
+          }
+          return list(items);
+        }
+        if (own(financeCommands, name)) return calculateFinance(name, args.map(item => visit(item, ignored)));
         if (own(distributionCommands, name)) return distribution(name, args.map(item => toApproximate(visit(item, ignored))));
         if (['d', 'derivative', 'nderivative', 'integral', 'limit', 'tangentline', 'normalline', 'domain', 'sumseq', 'prodseq', 'fmin', 'fmax', 'nfmin', 'nfmax', 'nint', 'arclen', 'taylor', 'series', 'dominantterm'].includes(name)) return calculusCall(name, args, ignored);
         if (name === 'factor' && args.length === 1) {

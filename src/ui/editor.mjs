@@ -5,7 +5,7 @@ const closers = Object.values(pairs);
 const openers = Object.fromEntries(Object.entries(pairs).map(([open, close]) => [close, open]));
 const tokens = /"(?:[^"\\]|\\.)*(?:"|$)|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[\p{L}_][\p{L}\p{M}\d_.►]*|[^]/giu;
 
-export const statementCommands = ['define', 'DelVar', 'zInterval_1Prop'];
+export const statementCommands = ['define', 'DelVar', 'FiveNumSummary', 'OneVar', 'TwoVar', 'LinRegMx', 'LinRegBx', 'zInterval_1Prop'];
 const commandCase = new Map([...catalog, ...statementCommands].map(name => [name.toLowerCase(), name]));
 const callNames = Object.keys(commands).filter(name => name.length >= 3);
 const identifier = /^[a-z][a-z\d_]{2,}$/i;

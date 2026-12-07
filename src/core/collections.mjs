@@ -1,9 +1,9 @@
 import { approximate, exact, integer, numeric, real } from './numbers.mjs';
-import { combine, constant, list, operation, squareRoot, undefValue, zero } from './values.mjs';
+import { combine, constant, list, makeComplex, operation, squareRoot, undefValue, zero } from './values.mjs';
 
 export const collectionCommands = {
   augment: [2], charpoly: [2], colaugment: [2], coldim: [1], colnorm: [1], count: [1], crossp: [2], cumulativesum: [1],
-  deltalist: [1], det: [1, 2], diag: [1], dim: [1], dotp: [2], frequency: [2], identity: [1], listtomat: [1, 2], mattolist: [1],
+  deltalist: [1], det: [1, 2], diag: [1], dim: [1], dotp: [2], eigvc: [1], eigvl: [1], frequency: [2], identity: [1], listtomat: [1, 2], mattolist: [1],
   max: [1, 2], mean: [1, 2], median: [1, 2], min: [1, 2], mrow: [3], mrowadd: [4], newlist: [1], newmat: [2], norm: [1],
   product: [1, 2, 3], ref: [1, 2], rotate: [1, 2], rowadd: [3], rowdim: [1], rownorm: [1], rowswap: [3], rref: [1, 2],
   shift: [1, 2], simult: [2, 3], stdevpop: [1, 2], stdevsamp: [1, 2],
@@ -11,7 +11,7 @@ export const collectionCommands = {
 };
 export const collectionLabels = {
   charpoly: 'charPoly', colaugment: 'colAugment', coldim: 'colDim', colnorm: 'colNorm', crossp: 'crossP', cumulativesum: 'cumulativeSum',
-  deltalist: 'ΔList', dotp: 'dotP', listtomat: 'list►mat', mattolist: 'mat►list', mrow: 'mRow', mrowadd: 'mRowAdd', newlist: 'newList', newmat: 'newMat',
+  deltalist: 'ΔList', dotp: 'dotP', eigvc: 'eigVc', eigvl: 'eigVl', listtomat: 'list►mat', mattolist: 'mat►list', mrow: 'mRow', mrowadd: 'mRowAdd', newlist: 'newList', newmat: 'newMat',
   rowadd: 'rowAdd', rowdim: 'rowDim', rownorm: 'rowNorm', rowswap: 'rowSwap', stdevpop: 'stDevPop', stdevsamp: 'stDevSamp',
   submat: 'subMat', unitv: 'unitV', varpop: 'varPop', varsamp: 'varSamp',
 };
@@ -347,6 +347,156 @@ function descriptive(name, value, frequencies, forceApproximate) {
   return matrix([columns(rows).map((col, i) => summarize(col, frequencyColumns?.[i]))]);
 }
 
+
+function realEigenvaluesQR(rows) {
+  const n = rows.length;
+  const H = rows.map(row => row.map(real));
+  // Reduce to upper Hessenberg via Householder reflections
+  for (let k = 0; k < n - 2; k++) {
+    let norm = 0;
+    for (let i = k + 1; i < n; i++) norm += H[i][k] ** 2;
+    norm = Math.sqrt(norm);
+    if (norm === 0) continue;
+    const alpha = H[k + 1][k] >= 0 ? -norm : norm;
+    const v = Array(n).fill(0);
+    v[k + 1] = H[k + 1][k] - alpha;
+    for (let i = k + 2; i < n; i++) v[i] = H[i][k];
+    const vNormSq = v.reduce((s, x) => s + x * x, 0);
+    if (vNormSq === 0) continue;
+    for (let j = k; j < n; j++) {
+      let dot = 0;
+      for (let i = k + 1; i < n; i++) dot += v[i] * H[i][j];
+      const scale = 2 * dot / vNormSq;
+      for (let i = k + 1; i < n; i++) H[i][j] -= scale * v[i];
+    }
+    for (let i = 0; i < n; i++) {
+      let dot = 0;
+      for (let j = k + 1; j < n; j++) dot += H[i][j] * v[j];
+      const scale = 2 * dot / vNormSq;
+      for (let j = k + 1; j < n; j++) H[i][j] -= scale * v[j];
+    }
+  }
+  const eigs = [];
+  let m = n;
+  let iter = 0;
+  while (m > 0 && iter < 400) {
+    iter++;
+    if (m === 1) {
+      eigs.push([H[0][0], 0]);
+      break;
+    }
+    const tol = 1e-12 * (Math.abs(H[m - 2][m - 2]) + Math.abs(H[m - 1][m - 1]) + 1);
+    if (Math.abs(H[m - 1][m - 2]) <= tol) {
+      eigs.push([H[m - 1][m - 1], 0]);
+      m--;
+      iter = 0;
+      continue;
+    }
+    if (m === 2 || Math.abs(H[m - 2][m - 3]) <= 1e-12 * (Math.abs(H[m - 3][m - 3]) + Math.abs(H[m - 2][m - 2]) + 1)) {
+      const a = H[m - 2][m - 2], b = H[m - 2][m - 1], c = H[m - 1][m - 2], d = H[m - 1][m - 1];
+      const tr = a + d, det = a * d - b * c;
+      const disc = tr * tr - 4 * det;
+      if (disc >= 0) {
+        const s = Math.sqrt(disc);
+        eigs.push([(tr + s) / 2, 0], [(tr - s) / 2, 0]);
+      } else {
+        const s = Math.sqrt(-disc);
+        eigs.push([tr / 2, s / 2], [tr / 2, -s / 2]);
+      }
+      m -= 2;
+      iter = 0;
+      continue;
+    }
+    // Wilkinson shift on bottom 2x2
+    const a = H[m - 2][m - 2], b = H[m - 2][m - 1], c = H[m - 1][m - 2], d = H[m - 1][m - 1];
+    const tr = a + d, det = a * d - b * c;
+    const disc = tr * tr - 4 * det;
+    let shift = d;
+    if (disc >= 0) {
+      const s = Math.sqrt(disc);
+      const l1 = (tr + s) / 2, l2 = (tr - s) / 2;
+      shift = Math.abs(l1 - d) < Math.abs(l2 - d) ? l1 : l2;
+    }
+    for (let i = 0; i < m; i++) H[i][i] -= shift;
+    const cs = [], sn = [];
+    for (let i = 0; i < m - 1; i++) {
+      const r = Math.hypot(H[i][i], H[i + 1][i]);
+      if (r === 0) { cs.push(1); sn.push(0); continue; }
+      const cVal = H[i][i] / r, sVal = H[i + 1][i] / r;
+      cs.push(cVal); sn.push(sVal);
+      for (let j = i; j < m; j++) {
+        const t1 = cVal * H[i][j] + sVal * H[i + 1][j];
+        const t2 = -sVal * H[i][j] + cVal * H[i + 1][j];
+        H[i][j] = t1; H[i + 1][j] = t2;
+      }
+    }
+    for (let i = 0; i < m - 1; i++) {
+      const cVal = cs[i], sVal = sn[i];
+      for (let j = 0; j <= Math.min(m - 1, i + 2); j++) {
+        const t1 = cVal * H[j][i] + sVal * H[j][i + 1];
+        const t2 = -sVal * H[j][i] + cVal * H[j][i + 1];
+        H[j][i] = t1; H[j][i + 1] = t2;
+      }
+    }
+    for (let i = 0; i < m; i++) H[i][i] += shift;
+  }
+  return eigs;
+}
+
+function eigenvaluesOf(rows, forceApproximate) {
+  if (rows.some(row => row.some(v => !numeric(v)))) throw new TypeError('Expected real numeric matrix entries.');
+  const n = rows.length;
+  if (n === 1) return [forceApproximate ? approximate(real(rows[0][0])) : rows[0][0]];
+  if (n === 2 && !forceApproximate && rows.every(r => r.every(v => v.type === 'exact'))) {
+    const tr = add(rows[0][0], rows[1][1]);
+    const det = sub(mul(rows[0][0], rows[1][1]), mul(rows[0][1], rows[1][0]));
+    const disc = sub(mul(tr, tr), mul(exact(4n), det));
+    const two = exact(2n);
+    if (real(disc) >= 0) {
+      const s = squareRoot(disc);
+      if (s.type === 'exact') return [div(add(tr, s), two), div(sub(tr, s), two)].sort((a, b) => real(b) - real(a));
+    } else {
+      const s = squareRoot(neg(disc));
+      const rePart = div(tr, two), imPart = div(s, two);
+      return [makeComplex(rePart, imPart), makeComplex(rePart, neg(imPart))];
+    }
+  }
+  const eigs = realEigenvaluesQR(rows).map(([re, im]) => [Math.abs(re) < 1e-12 ? 0 : re, Math.abs(im) < 1e-12 ? 0 : im]);
+  eigs.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+  return eigs.map(([re, im]) => im === 0 ? approximate(re) : makeComplex(approximate(re), approximate(im)));
+}
+
+function nullVector(A) {
+  const n = A.length;
+  const M = A.map(row => [...row]);
+  let pivotRow = 0;
+  const pivotCols = [];
+  const scale = Math.max(1, ...M.flat().map(Math.abs));
+  for (let col = 0; col < n && pivotRow < n; col++) {
+    let best = pivotRow;
+    for (let r = pivotRow + 1; r < n; r++) {
+      if (Math.abs(M[r][col]) > Math.abs(M[best][col])) best = r;
+    }
+    if (Math.abs(M[best][col]) <= 1e-10 * scale) continue;
+    [M[pivotRow], M[best]] = [M[best], M[pivotRow]];
+    const divVal = M[pivotRow][col];
+    for (let j = col; j < n; j++) M[pivotRow][j] /= divVal;
+    for (let r = 0; r < n; r++) {
+      if (r === pivotRow) continue;
+      const f = M[r][col];
+      for (let j = col; j < n; j++) M[r][j] -= f * M[pivotRow][j];
+    }
+    pivotCols.push(col);
+    pivotRow++;
+  }
+  const freeCol = Array.from({ length: n }, (_, i) => i).find(c => !pivotCols.includes(c)) ?? n - 1;
+  const vec = Array(n).fill(0);
+  vec[freeCol] = 1;
+  pivotCols.forEach((col, r) => { vec[col] = -M[r][freeCol]; });
+  const len = Math.hypot(...vec);
+  return vec.map(v => Math.abs(v / len) < 1e-12 ? 0 : v / len);
+}
+
 export function calculateCollection(name, args, { approximate: forceApproximate = false } = {}) {
   const [a, b, c, d, e] = args;
   switch (name) {
@@ -540,6 +690,23 @@ export function calculateCollection(name, args, { approximate: forceApproximate 
       if (isMatrix(a)) return matrix(rowsOf(a).map(row => row.map(item => pick(item, b))));
       if (isMatrix(b)) return matrix(rowsOf(b).map(row => row.map(item => pick(a, item))));
       return pick(a, b);
+    }
+    case 'eigvl': {
+      const rows = squareRows(a);
+      return list(eigenvaluesOf(rows, forceApproximate));
+    }
+    case 'eigvc': {
+      const rows = squareRows(a);
+      if (rows.some(row => row.some(v => !numeric(v)))) throw new TypeError('Expected real numeric matrix entries.');
+      const eigs = realEigenvaluesQR(rows).map(([re, im]) => [Math.abs(re) < 1e-12 ? 0 : re, Math.abs(im) < 1e-12 ? 0 : im]);
+      if (eigs.some(([, im]) => im !== 0)) throw new RangeError('eigVc requires real eigenvalues.');
+      eigs.sort((x, y) => y[0] - x[0]);
+      const numRows = rows.map(row => row.map(real));
+      const vecs = eigs.map(([lambda]) => {
+        const shifted = numRows.map((row, i) => row.map((v, j) => i === j ? v - lambda : v));
+        return nullVector(shifted).map(approximate);
+      });
+      return matrix(columns(vecs));
     }
     case 'charpoly': {
       const rows = squareRows(a);
