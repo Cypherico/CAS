@@ -241,6 +241,24 @@ export const documentMenu = [
   action('Open Document…', 'open'),
   action('Save Document…', 'save'),
   group('Insert', insertMenu),
+  group('Page Layout', [
+    action('Full Page (1)', 'layout:single', '1'),
+    action('Split Left / Right', 'layout:split-h', '2'),
+    action('Split Top / Bottom', 'layout:split-v', '3'),
+    action('2x2 Grid', 'layout:grid-2x2', '4'),
+    action('Next Pane', 'layout:next', '5'),
+    group('Switch Pane App', [
+      action('Calculator', 'pane-app:calculator', '1'),
+      action('Graphs', 'pane-app:graph', '2'),
+      action('Geometry', 'pane-app:geometry', '3'),
+      action('Lists & Spreadsheet', 'pane-app:sheet', '4'),
+      action('Data & Statistics', 'pane-app:data', '5'),
+      action('Notes', 'pane-app:notes', '6'),
+      action('Widget', 'pane-app:widget', '8'),
+      action('Program Editor', 'pane-app:program', '9'),
+      action('Python', 'pane-app:python', 'A'),
+    ], '6'),
+  ]),
   action('Document Settings…', 'settings'),
 ];
 

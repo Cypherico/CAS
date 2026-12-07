@@ -37,15 +37,17 @@
         </header>
         <section class="paper" aria-labelledby="page-title">
           <div id="large-menu-host" class="menu-host"></div>
-          <div id="history" class="history" aria-label="Calculation history"></div>
-          <form id="entry-form" class="entry-line">
-            <span class="entry-prompt" aria-hidden="true">›</span>
-            <div class="editor">
-              <div id="template-preview" aria-label="Math template" hidden></div>
-              <div class="entry-mirror entry" id="entry-mirror" aria-hidden="true"></div>
-              <input id="entry" class="entry" aria-label="Expression" maxlength="2048" autocomplete="off" autocapitalize="off" spellcheck="false">
-            </div>
-          </form>
+          <section id="calculator-page" aria-label="Calculator">
+            <div id="history" class="history" aria-label="Calculation history"></div>
+            <form id="entry-form" class="entry-line">
+              <span class="entry-prompt" aria-hidden="true">›</span>
+              <div class="editor">
+                <div id="template-preview" aria-label="Math template" hidden></div>
+                <div class="entry-mirror entry" id="entry-mirror" aria-hidden="true"></div>
+                <input id="entry" class="entry" aria-label="Expression" maxlength="2048" autocomplete="off" autocapitalize="off" spellcheck="false">
+              </div>
+            </form>
+          </section>
           <section id="python-page" aria-label="Python" hidden>
             <div class="python-tools">
               <button type="button" data-python="editor">Python Editor</button>

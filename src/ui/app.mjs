@@ -8,7 +8,7 @@ import { createWidgetWorkspace } from './widget-workspace.mjs';
 import { createProgramWorkspace } from './program-workspace.mjs';
 import { calculate, catalog, systemVariableError } from '../core/engine.mjs';
 import { controls } from '../core/controls.mjs';
-import { createSession, pageOf, problemOf, reduce } from '../core/session.mjs';
+import { activePaneOf, createSession, pageOf, pagePanes, problemOf, reduce } from '../core/session.mjs';
 import { decodeDocument, decodeRecovery, encodeDocument, encodeRecovery, newDocument, storageKey } from '../core/documents.mjs';
 import { deleteSavedFile, listSavedFiles, loadSavedFile, renameSavedFile, saveSavedFile } from '../core/file-library.mjs';
 import { format } from '../core/values.mjs';
@@ -49,7 +49,7 @@ const sheet = createSheet($('sheet-page'), value => dispatch({ type: 'sheet', sh
     },
   });
 const dataPage = createDataWorkspace($('data-page'), data => dispatch({ type: 'data', data }));
-const onSheet = () => Boolean(pageOf(state).sheet);
+const onSheet = () => Boolean(activePaneOf(pageOf(state)).sheet);
 const python = createPythonWorkspace($('python-page'), source => dispatch({ type: 'python', source }), () => {
   const problem = problemOf(state);
   const vars = linkedData().variables;
@@ -70,7 +70,7 @@ const python = createPythonWorkspace($('python-page'), source => dispatch({ type
     },
   };
 });
-const onPython = () => Boolean(pageOf(state).python);
+const onPython = () => Boolean(activePaneOf(pageOf(state)).python);
 const notesPage = createNotesWorkspace($('notes-page'), {
   update: (notes, variables) => dispatch({ type: 'notes', notes, variables }),
   evaluateExpression: (source, overrideVars) => {
@@ -84,9 +84,9 @@ const notesPage = createNotesWorkspace($('notes-page'), {
   },
   renderMath: result => mathDisplay(result, state.document.settings.digits),
 });
-const onNotes = () => Boolean(pageOf(state).notes);
+const onNotes = () => Boolean(activePaneOf(pageOf(state)).notes);
 const geometryPage = createGeometryWorkspace($('geometry-page'), { update: geometry => dispatch({ type: 'geometry', geometry }) });
-const onGeometry = () => Boolean(pageOf(state).geometry);
+const onGeometry = () => Boolean(activePaneOf(pageOf(state)).geometry);
 const widgetPage = createWidgetWorkspace($('widget-page'), {
   update: widget => dispatch({ type: 'widget', widget }),
   insertPage: customPage => replaceContext('addPage', { customPage }),
@@ -97,15 +97,15 @@ const widgetPage = createWidgetWorkspace($('widget-page'), {
     if (g) dispatch({ type: 'graph', graph: { ...g, expressions: [expr, ...g.expressions.slice(1)] } });
   },
 });
-const onWidget = () => Boolean(pageOf(state).widget);
+const onWidget = () => Boolean(activePaneOf(pageOf(state)).widget);
 const programPage = createProgramWorkspace($('program-page'), {
   update: program => dispatch({ type: 'program', program }),
   storeVariable: (name, value) => dispatch({ type: 'storeVariable', name, value }),
   getVariables: () => problemOf(state).variables,
   getSettings: () => state.document.settings,
 });
-const onProgram = () => Boolean(pageOf(state).program);
-const onData = () => Boolean(pageOf(state).data);
+const onProgram = () => Boolean(activePaneOf(pageOf(state)).program);
+const onData = () => Boolean(activePaneOf(pageOf(state)).data);
 const pageTitle = page => page.graph ? 'Graphs' : page.sheet ? 'Lists & Spreadsheet' : page.data ? 'Data & Statistics' : page.python ? 'Python' : page.notes ? 'Notes' : page.geometry ? 'Geometry' : page.widget ? 'Widget' : page.program ? 'Program Editor' : 'Calculator';
 let lastVariables, lastSheets = [], lastPrefs, derived;
 function linkedData() {
@@ -120,7 +120,7 @@ function linkedData() {
   }
   return derived;
 }
-const onGraph = () => Boolean(pageOf(state).graph);
+const onGraph = () => Boolean(activePaneOf(pageOf(state)).graph);
 const graph = createGraphWorkspace($('graph-page'), data => dispatch({ type: 'graph', graph: data }));
 const palette = $('catalog-dialog');
 const menuPanel = $('menu-panel');
@@ -153,7 +153,7 @@ const pythonMenu = () => python.shell ? [{
 }];
 
 const dataMenu = () => {
-  const plot = pageOf(state).data ?? {};
+  const plot = activePaneOf(pageOf(state)).data ?? {};
   const listNames = Object.entries(linkedData().variables).filter(([, value]) => value.type === 'list').map(([name]) => name);
   const isBox = ['box', 'modified'].includes(dataPage.plotType);
   const showOutliers = plot.outliers !== undefined ? plot.outliers : dataPage.plotType === 'modified';
@@ -291,7 +291,7 @@ function dispatch(action) {
   }
   scheduleRecovery(previous);
   render();
-  if (native) native.updateMenus({ graph: pageOf(state).graph, sheet: pageOf(state).sheet, data: pageOf(state).data, python: pageOf(state).python });
+  const ap = activePaneOf(pageOf(state)); if (native) native.updateMenus({ graph: ap.graph, sheet: ap.sheet, data: ap.data, python: ap.python, notes: ap.notes, geometry: ap.geometry, widget: ap.widget, program: ap.program });
 }
 
 function undoEntry(redo) {
@@ -514,17 +514,35 @@ function renderMessage() {
     : state.error || (state.pending ? (showCalculationProgress ? 'Calculating… Esc cancels.' : '') : recoveryMessage || state.notice);
 }
 
+const paneAppKey = p => p.graph ? 'graph' : p.sheet ? 'sheet' : p.data ? 'data' : p.python ? 'python' : p.notes ? 'notes' : p.geometry ? 'geometry' : p.widget ? 'widget' : p.program ? 'program' : 'calculator';
+const paneElementMap = {
+  calculator: 'calculator-page', graph: 'graph-page', sheet: 'sheet-page', data: 'data-page',
+  python: 'python-page', notes: 'notes-page', geometry: 'geometry-page', widget: 'widget-page', program: 'program-page',
+};
+
 function render() {
   const page = pageOf(state), settings = state.document.settings;
-  const calculator = !page.graph && !page.sheet && !page.data && !page.python && !page.notes && !page.geometry && !page.widget && !page.program;
+  const panes = state.inScratch ? [page] : pagePanes(page);
+  const activeIdx = state.inScratch ? 0 : (page.activePane ?? 0);
+  const activePane = panes[activeIdx] ?? panes[0];
+  const layout = state.inScratch ? 'single' : (page.layout ?? 'single');
+  const isSplit = layout !== 'single' && panes.length > 1;
+  const paper = document.querySelector('.paper');
+  paper.classList.toggle('paper-split', isSplit);
+  for (const cls of ['paper-layout-split-h', 'paper-layout-split-v', 'paper-layout-grid-2x2']) {
+    paper.classList.toggle(cls, isSplit && cls === 'paper-layout-' + layout);
+  }
+  const calcPane = panes.find(p => paneAppKey(p) === 'calculator');
+  const calculator = Boolean(calcPane);
   const angle = { radian: 'RAD', degree: 'DEG', gradian: 'GRAD' }[settings.angle];
-  $('page-title').textContent = state.inScratch ? 'Scratchpad · Calculate' : pageTitle(page);
-  $('page-indicator').textContent = state.inScratch ? 'Scratchpad' : (state.problem + 1) + '.' + (state.page + 1);
+  $('page-title').textContent = state.inScratch ? 'Scratchpad · Calculate' : (isSplit ? panes.map(pageTitle).join(' | ') : pageTitle(activePane));
+  $('page-indicator').textContent = state.inScratch ? 'Scratchpad' : (state.problem + 1) + '.' + (state.page + 1) + (isSplit ? ' [Pane ' + (activeIdx + 1) + '/' + panes.length + ']' : '');
   $('calc-mode').textContent = { auto: 'Auto', exact: 'Exact', approximate: 'Approx' }[settings.mode];
   $('angle-mode').textContent = angle;
   $('settings-status').textContent = state.inScratch ? 'Scratchpad' : 'Problem ' + (state.problem + 1) + ' · Page ' + (state.page + 1);
   renderMessage();
   $('undo-spelling').hidden = !reviewingSpelling;
+  $('calculator-page').hidden = !calculator;
   $('entry-form').hidden = history.hidden = !calculator;
   if (entry.value !== state.input) entry.value = state.input;
   if (entry.selectionStart !== state.start || entry.selectionEnd !== state.end) entry.setSelectionRange(state.start, state.end);
@@ -532,9 +550,9 @@ function render() {
   const linked = linkedData(), { variables } = linked;
   if (calculator) drawExpression(variables);
   if (calculator) {
-    if (visibleHistory !== page.history || visibleDigits !== settings.digits) {
-      drawHistory(page.history, settings.digits, variables);
-      visibleHistory = page.history;
+    if (visibleHistory !== calcPane.history || visibleDigits !== settings.digits) {
+      drawHistory(calcPane.history, settings.digits, variables);
+      visibleHistory = calcPane.history;
       visibleDigits = settings.digits;
     }
     const selected = history.querySelector('[aria-pressed="true"]');
@@ -545,14 +563,31 @@ function render() {
       if (next) next.scrollIntoView({ block: 'nearest', container: 'nearest' });
     }
   }
-  graph.render(page.graph, variables, settings, workspacePageId);
-  sheet.render(page.sheet, linked, settings, state.page);
-  dataPage.render(page.data, variables, settings);
-  python.render(page.python, workspacePageId);
-  notesPage.render(page.notes);
-  geometryPage.render(page.geometry);
-  widgetPage.render(page.widget);
-  programPage.render(page.program);
+  const findPane = key => panes.find(p => paneAppKey(p) === key);
+  graph.render(findPane('graph')?.graph, variables, settings, workspacePageId);
+  sheet.render(findPane('sheet')?.sheet, linked, settings, state.page);
+  dataPage.render(findPane('data')?.data, variables, settings);
+  python.render(findPane('python')?.python, workspacePageId);
+  notesPage.render(findPane('notes')?.notes);
+  geometryPage.render(findPane('geometry')?.geometry);
+  widgetPage.render(findPane('widget')?.widget);
+  programPage.render(findPane('program')?.program);
+  for (const id of Object.values(paneElementMap)) {
+    const el = $(id);
+    if (!el) continue;
+    el.classList.remove('pane-active');
+    el.style.order = '';
+    delete el.dataset.paneIndex;
+  }
+  if (isSplit) {
+    panes.forEach((p, idx) => {
+      const el = $(paneElementMap[paneAppKey(p)]);
+      if (!el) return;
+      el.style.order = String(idx);
+      el.dataset.paneIndex = String(idx);
+      if (idx === activeIdx) el.classList.add('pane-active');
+    });
+  }
   const tabs = state.document.problems.map(item => item.pages.map(pageTitle).join('|')).join(',') +
     ';' + state.problem + '.' + state.page + ';' + state.inScratch;
   if (tabs !== shownTabs) {
@@ -1055,13 +1090,13 @@ function named(action) {
   if (onData() && action === 'plot-movable') { dataPage.toggleMovableLine(); return; }
   if (onData() && action === 'plot-residuals') { dataPage.toggleResiduals(); return; }
   if (onData() && action === 'plot-outliers') {
-    const plot = pageOf(state).data;
+    const plot = activePaneOf(pageOf(state)).data;
     const cur = plot.outliers !== undefined ? plot.outliers : dataPage.plotType === 'modified';
     dispatch({ type: 'data', data: { ...plot, outliers: !cur } });
     return;
   }
   if (onData() && action.startsWith('plot-group:')) {
-    const plot = pageOf(state).data;
+    const plot = activePaneOf(pageOf(state)).data;
     const groupBy = action.slice(11);
     const next = { ...plot };
     if (groupBy) next.groupBy = groupBy; else delete next.groupBy;
@@ -1070,7 +1105,7 @@ function named(action) {
   }
   if (onData() && /^(plot-scale:|plot-frequency:|plot-toggle:)/.test(action)) {
     const [kind, value] = action.split(':');
-    const plot = pageOf(state).data;
+    const plot = activePaneOf(pageOf(state)).data;
     const fields = kind === 'plot-scale' ? { scale: value } : kind === 'plot-frequency' ?
       { frequency: value } : { [value]: !plot[value] };
     dispatch({ type: 'data', data: { ...plot, ...fields } });
@@ -1081,11 +1116,26 @@ function named(action) {
     return;
   }
   if (onData() && action.startsWith('plot-remove:')) {
-    dispatch({ type: 'data', data: { ...pageOf(state).data, [action.slice(-1)]: '', type: 'auto' } });
+    dispatch({ type: 'data', data: { ...activePaneOf(pageOf(state)).data, [action.slice(-1)]: '', type: 'auto' } });
     return;
   }
   if (action.startsWith('plot-type:') && onData()) {
-    dispatch({ type: 'data', data: { ...pageOf(state).data, type: action.slice(10) } });
+    dispatch({ type: 'data', data: { ...activePaneOf(pageOf(state)).data, type: action.slice(10) } });
+    return;
+  }
+  if (action.startsWith('layout:')) {
+    const mode = action.slice(7);
+    if (mode === 'next') {
+      const page = pageOf(state);
+      const count = pagePanes(page).length;
+      dispatch({ type: 'setActivePane', index: ((page.activePane ?? 0) + 1) % count });
+    } else {
+      dispatch({ type: 'setLayout', layout: mode });
+    }
+    return;
+  }
+  if (action.startsWith('pane-app:')) {
+    dispatch({ type: 'setPaneApp', app: action.slice(9) });
     return;
   }
   if (action.startsWith('sheet-') && onSheet()) { sheet.tool(action); return; }
@@ -1187,7 +1237,7 @@ function named(action) {
         openMenu(action, 'Data & Statistics', dataMenu());
         return;
       }
-      openMenu(action, pageTitle(pageOf(state)), onGraph() ? graphMenu(pageOf(state).graph) : calculatorMenu); return;
+      openMenu(action, pageTitle(activePaneOf(pageOf(state))), onGraph() ? graphMenu(activePaneOf(pageOf(state)).graph) : calculatorMenu); return;
     case 'home-menu': openMenu(action, 'Home', [
       { label: 'Scratchpad Calculate', action: 'scratch' },
       { label: 'New Document', action: 'new' },
@@ -1863,3 +1913,12 @@ if (native) {
     if (response.ok) return navigator.serviceWorker.register('./offline.js', { updateViaCache: 'none' });
   }).catch(() => {});
 }
+
+document.querySelector('.paper')?.addEventListener('pointerdown', event => {
+  const sec = event.target.closest('.paper-split > section[data-pane-index]');
+  if (!sec) return;
+  const idx = Number(sec.dataset.paneIndex);
+  if (Number.isInteger(idx) && idx !== (pageOf(state).activePane ?? 0)) {
+    dispatch({ type: 'setActivePane', index: idx });
+  }
+});

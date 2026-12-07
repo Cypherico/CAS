@@ -200,7 +200,7 @@ function validateDocument(doc) {
       if (!name(key)) fail();
       validateValue(value);
     }
-    for (const page of problem.pages) {
+    const validatePage = (page, allowNested) => {
       if (!record(page) || !Array.isArray(page.history) || page.history.length > 200) fail();
       if ([page.graph, page.sheet, page.data, page.python, page.notes, page.geometry, page.widget, page.program].filter(value => value !== undefined).length > 1 ||
           (page.sheet !== undefined && !validSheet(page.sheet)) ||
@@ -234,7 +234,18 @@ function validateDocument(doc) {
         item.ast = parse(item.source);
         validateValue(item.result);
       }
-    }
+      if (page.layout !== undefined) {
+        if (!allowNested || !['single', 'split-h', 'split-v', 'grid-2x2'].includes(page.layout)) fail();
+      }
+      if (page.activePane !== undefined) {
+        if (!allowNested || !Number.isInteger(page.activePane) || page.activePane < 0 || page.activePane > 3) fail();
+      }
+      if (page.panes !== undefined) {
+        if (!allowNested || !Array.isArray(page.panes) || page.panes.length > 3) fail();
+        for (const pane of page.panes) validatePage(pane, false);
+      }
+    };
+    for (const page of problem.pages) validatePage(page, true);
   }
   return doc;
 }

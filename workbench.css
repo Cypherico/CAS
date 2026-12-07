@@ -533,3 +533,16 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 .sheet-function-table input { width: 100%; border: 0; background: #fff; font: inherit; padding: 1px 3px; }
 
 .python-canvas { border: 1px solid #c5cbd1; background: #fff; border-radius: 4px; margin-bottom: 8px; max-width: 100%; height: auto; }
+
+#calculator-page { display: contents; }
+#calculator-page[hidden] { display: none; }
+.paper.paper-split { display: grid !important; gap: 6px; padding: 6px; background: #dfe5ea; }
+.paper.paper-split.paper-layout-split-h { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); }
+.paper.paper-split.paper-layout-split-v { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr 1fr; }
+.paper.paper-split.paper-layout-grid-2x2 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.paper.paper-split > section:not([hidden]) {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: #fff; border: 2px solid #c5cbd1; border-radius: 4px; overflow: hidden;
+  grid-row: auto !important; grid-column: auto !important;
+}
+.paper.paper-split > section.pane-active { border-color: #195e75; box-shadow: 0 0 0 1px #195e7533; }
