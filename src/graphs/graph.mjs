@@ -910,22 +910,36 @@ export function sampleInequalityRegion(lhs, rhs, op, variables, settings, window
   const args = { source: diffSource, forceApproximate: true, settings, variables: { ...variables } };
   const dx = (window.xMax - window.xMin) / cols;
   const dy = (window.yMax - window.yMin) / rows;
-  const cells = [];
-  const check = v => op === '<' ? v < 0 : op === '<=' ? v <= 0 : op === '>' ? v > 0 : v >= 0;
-  for (let i = 0; i < cols; i++) {
-    const cx = window.xMin + (i + 0.5) * dx;
-    for (let j = 0; j < rows; j++) {
-      const cy = window.yMin + (j + 0.5) * dy;
-      args.variables.x = approximate(cx);
-      args.variables.y = approximate(cy);
+  const grid = Array.from({ length: rows + 1 }, (_, j) => {
+    const y = window.yMin + j * dy;
+    return Array.from({ length: cols + 1 }, (_, i) => {
+      args.variables.x = approximate(window.xMin + i * dx);
+      args.variables.y = approximate(y);
       try {
         const res = calculate(args, [expr], true).result;
-        if (numeric(res) && check(real(res))) {
-          cells.push({ x: window.xMin + i * dx, y: window.yMin + j * dy, w: dx, h: dy });
-        }
-      } catch {}
+        return numeric(res) ? real(res) : NaN;
+      } catch { return NaN; }
+    });
+  });
+  const cells = [];
+  const segments = [];
+  const check = v => op === '<' ? v < 0 : op === '<=' ? v <= 0 : op === '>' ? v > 0 : v >= 0;
+  const interp = (p1, p2, v1, v2) => Math.abs(v2 - v1) < 1e-14 ? (p1 + p2) / 2 : p1 + (p2 - p1) * (-v1 / (v2 - v1));
+  for (let j = 0; j < rows; j++) {
+    const y0 = window.yMin + j * dy, y1 = y0 + dy;
+    for (let i = 0; i < cols; i++) {
+      const x0 = window.xMin + i * dx, x1 = x0 + dx;
+      const v00 = grid[j][i], v10 = grid[j][i + 1], v11 = grid[j + 1][i + 1], v01 = grid[j + 1][i];
+      if (![v00, v10, v11, v01].every(Number.isFinite)) continue;
+      const avg = (v00 + v10 + v11 + v01) / 4;
+      if (check(avg)) cells.push({ x: x0, y: y0, w: dx, h: dy });
+      const hits = [];
+      if ((v00 < 0) !== (v10 < 0)) hits.push({ x: interp(x0, x1, v00, v10), y: y0 });
+      if ((v10 < 0) !== (v11 < 0)) hits.push({ x: x1, y: interp(y0, y1, v10, v11) });
+      if ((v11 < 0) !== (v01 < 0)) hits.push({ x: interp(x1, x0, v11, v01), y: y1 });
+      if ((v01 < 0) !== (v00 < 0)) hits.push({ x: x0, y: interp(y1, y0, v01, v00) });
+      if (hits.length >= 2) segments.push([hits[0], hits[1]]);
     }
   }
-  const segments = sampleRelation(lhs, rhs, variables, settings, window, cols, rows);
   return { cells, segments };
 }

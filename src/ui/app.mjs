@@ -579,9 +579,10 @@ function renderMessage() {
 }
 
 const paneAppKey = p => p.graph ? 'graph' : p.sheet ? 'sheet' : p.data ? 'data' : p.python ? 'python' : p.notes ? 'notes' : p.geometry ? 'geometry' : p.widget ? 'widget' : p.program ? 'program' : 'calculator';
-const paneElementMap = {
-  calculator: 'calculator-page', graph: 'graph-page', sheet: 'sheet-page', data: 'data-page',
-  python: 'python-page', notes: 'notes-page', geometry: 'geometry-page', widget: 'widget-page', program: 'program-page',
+const paperEl = document.querySelector('.paper');
+const paneElements = {
+  calculator: $('calculator-page'), graph: $('graph-page'), sheet: $('sheet-page'), data: $('data-page'),
+  python: $('python-page'), notes: $('notes-page'), geometry: $('geometry-page'), widget: $('widget-page'), program: $('program-page'),
 };
 
 function render() {
@@ -591,10 +592,9 @@ function render() {
   const activePane = panes[activeIdx] ?? panes[0];
   const layout = state.inScratch ? 'single' : (page.layout ?? 'single');
   const isSplit = layout !== 'single' && panes.length > 1;
-  const paper = document.querySelector('.paper');
-  paper.classList.toggle('paper-split', isSplit);
+  paperEl.classList.toggle('paper-split', isSplit);
   for (const cls of ['paper-layout-split-h', 'paper-layout-split-v', 'paper-layout-grid-2x2']) {
-    paper.classList.toggle(cls, isSplit && cls === 'paper-layout-' + layout);
+    paperEl.classList.toggle(cls, isSplit && cls === 'paper-layout-' + layout);
   }
   const calcPane = panes.find(p => paneAppKey(p) === 'calculator');
   const calculator = Boolean(calcPane);
@@ -636,8 +636,7 @@ function render() {
   geometryPage.render(findPane('geometry')?.geometry);
   widgetPage.render(findPane('widget')?.widget);
   programPage.render(findPane('program')?.program);
-  for (const id of Object.values(paneElementMap)) {
-    const el = $(id);
+  for (const el of Object.values(paneElements)) {
     if (!el) continue;
     el.classList.remove('pane-active');
     el.style.order = '';
@@ -645,7 +644,7 @@ function render() {
   }
   if (isSplit) {
     panes.forEach((p, idx) => {
-      const el = $(paneElementMap[paneAppKey(p)]);
+      const el = paneElements[paneAppKey(p)];
       if (!el) return;
       el.style.order = String(idx);
       el.dataset.paneIndex = String(idx);
@@ -2432,7 +2431,7 @@ if (native) {
   }).catch(() => {});
 }
 
-document.querySelector('.paper')?.addEventListener('pointerdown', event => {
+paperEl?.addEventListener('pointerdown', event => {
   const sec = event.target.closest('.paper-split > section[data-pane-index]');
   if (!sec) return;
   const idx = Number(sec.dataset.paneIndex);
