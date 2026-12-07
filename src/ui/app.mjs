@@ -12,6 +12,7 @@ import { activePaneOf, createSession, pageOf, pagePanes, problemOf, reduce } fro
 import { decodeDocument, decodeRecovery, encodeDocument, encodeRecovery, newDocument, storageKey } from '../core/documents.mjs';
 import { deleteSavedFile, listSavedFiles, loadSavedFile, renameSavedFile, saveSavedFile } from '../core/file-library.mjs';
 import { format } from '../core/values.mjs';
+import { exportCalculatorMarkdown, exportNotesMarkdown, serializeSvgElement } from '../core/export-views.mjs';
 import { mathDisplay } from './math-display.mjs';
 import { calculatorMenu, documentMenu, insertMenu, trigMenu, inequalityMenu, templateMenu, symbolMenu, graphMenu, graphAnalysis, distributionFields, sheetMenu, notesMenu, geometryMenu, widgetMenu, programMenu } from './menus.mjs';
 
@@ -267,9 +268,26 @@ function scheduleRecovery(previous) {
   recoveryTimer = setTimeout(flushRecovery, 350);
 }
 
+const docUndoStack = [], docRedoStack = [];
+function triggerDownload(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 function dispatch(action) {
   const previous = state;
   state = reduce(state, action);
+  if (previous.document !== state.document && !action.skipUndo) {
+    docUndoStack.push({ document: previous.document, problem: previous.problem, page: previous.page });
+    if (docUndoStack.length > 40) docUndoStack.shift();
+    docRedoStack.length = 0;
+  }
   if (!action.composing && previous.input !== state.input) {
     // The native input supplies caret and selection geometry for the mirror.
     // Canonical command names use the same source offsets in both layers.
@@ -1255,6 +1273,69 @@ function named(action) {
       if (menuStack.length > 1) drawMenu(menuStack.pop());
       else { closeMenu(); focusEntry(); }
       return;
+    case 'global-undo': {
+      const snap = docUndoStack.pop();
+      if (!snap) { setState({ ...state, notice: 'Nothing to undo.' }); return; }
+      docRedoStack.push({ document: state.document, problem: state.problem, page: state.page });
+      dispatch({ type: 'document', document: snap.document, skipUndo: true });
+      const prob = Math.min(snap.problem, snap.document.problems.length - 1);
+      const pg = Math.min(snap.page, snap.document.problems[prob].pages.length - 1);
+      dispatch({ type: 'page', problem: prob, page: pg, skipUndo: true });
+      setState({ ...state, notice: 'Undid last change.' });
+      return;
+    }
+    case 'global-redo': {
+      const snap = docRedoStack.pop();
+      if (!snap) { setState({ ...state, notice: 'Nothing to redo.' }); return; }
+      docUndoStack.push({ document: state.document, problem: state.problem, page: state.page });
+      dispatch({ type: 'document', document: snap.document, skipUndo: true });
+      const prob = Math.min(snap.problem, snap.document.problems.length - 1);
+      const pg = Math.min(snap.page, snap.document.problems[prob].pages.length - 1);
+      dispatch({ type: 'page', problem: prob, page: pg, skipUndo: true });
+      setState({ ...state, notice: 'Redid change.' });
+      return;
+    }
+    case 'export-doc': {
+      const json = encodeDocument(state.document);
+      triggerDownload('cas-document.cas.json', json, 'application/json');
+      setState({ ...state, notice: 'Exported cas-document.cas.json.' });
+      return;
+    }
+    case 'import-doc': {
+      const picker = document.createElement('input');
+      picker.type = 'file';
+      picker.accept = '.json,.cas.json,application/json';
+      picker.onchange = async () => {
+        const file = picker.files?.[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const doc = decodeDocument(text);
+          dispatch({ type: 'document', document: doc });
+          setState({ ...state, notice: 'Imported ' + file.name + '.' });
+        } catch (err) {
+          setState({ ...state, error: 'Import failed: ' + err.message });
+        }
+      };
+      picker.click();
+      return;
+    }
+    case 'export-svg': {
+      const pane = activePaneOf(pageOf(state));
+      const svg = pane.graph ? $('plot') : pane.geometry ? $('geometry-page').querySelector('svg') : pane.data ? $('data-page').querySelector('svg') : null;
+      if (!svg) { setState({ ...state, error: 'Switch to a Graph, Geometry, or Data & Statistics pane to export SVG.' }); return; }
+      triggerDownload('cas-view.svg', serializeSvgElement(svg), 'image/svg+xml');
+      setState({ ...state, notice: 'Exported cas-view.svg.' });
+      return;
+    }
+    case 'export-markdown': {
+      const pane = activePaneOf(pageOf(state));
+      const md = pane.notes ? exportNotesMarkdown(pane.notes) : exportCalculatorMarkdown(pane.history, state.document.settings.digits);
+      if (!md) { setState({ ...state, error: 'No Notes or Calculator content to export.' }); return; }
+      triggerDownload('cas-export.md', md, 'text/markdown');
+      setState({ ...state, notice: 'Exported cas-export.md.' });
+      return;
+    }
     case 'new':
       if ((!state.document.problems.some(p => p.pages.some(page => page.history.length || page.graph?.expressions.some(Boolean) || page.sheet || page.data || page.python?.source || page.notes?.blocks?.some(b => b.text || b.source) || page.geometry?.objects?.length || page.widget || page.program?.source) || Object.keys(p.variables).length) && !state.input) ||
           window.confirm('Start a new document? Save a copy first to keep the current document.')) {

@@ -240,6 +240,16 @@ export const documentMenu = [
   action('Save in Browser…', 'save-local'),
   action('Open Document…', 'open'),
   action('Save Document…', 'save'),
+  action('Export (.cas.json)', 'export-doc'),
+  action('Import (.cas.json)', 'import-doc'),
+  group('Export View', [
+    action('Export SVG (Graph / Geometry / Plot)', 'export-svg', '1'),
+    action('Export Markdown (Notes / Calculator)', 'export-markdown', '2'),
+  ]),
+  group('Edit', [
+    action('Undo', 'global-undo', '1'),
+    action('Redo', 'global-redo', '2'),
+  ]),
   group('Insert', insertMenu),
   group('Page Layout', [
     action('Full Page (1)', 'layout:single', '1'),
