@@ -1,0 +1,108 @@
+import { calculate } from '../core/engine.mjs';
+import { approximate, real } from '../core/numbers.mjs';
+import { parse } from '../core/parser.mjs';
+
+export const emptyGraph3d = () => ({
+  expressions: ['', '', '', ''],
+  window: { xMin: -5, xMax: 5, yMin: -5, yMax: 5, zMin: -5, zMax: 5 },
+  view: { azimuth: 35, elevation: 25, grid: 16 },
+});
+
+export function validGraph3d(g) {
+  if (!g || typeof g !== 'object' || Array.isArray(g)) return false;
+  if (!Array.isArray(g.expressions) || g.expressions.length < 1 || g.expressions.length > 4 ||
+    !g.expressions.every(s => typeof s === 'string' && s.length <= 2048)) return false;
+  const w = g.window;
+  if (!w || typeof w !== 'object') return false;
+  for (const k of ['xMin', 'xMax', 'yMin', 'yMax', 'zMin', 'zMax']) {
+    if (typeof w[k] !== 'number' || !Number.isFinite(w[k])) return false;
+  }
+  if (w.xMin >= w.xMax || w.yMin >= w.yMax || w.zMin >= w.zMax) return false;
+  const v = g.view;
+  if (!v || typeof v !== 'object' || typeof v.azimuth !== 'number' || typeof v.elevation !== 'number' ||
+    !Number.isInteger(v.grid) || v.grid < 6 || v.grid > 32) return false;
+  return true;
+}
+
+export function projectPoint3d(x, y, z, window, view, width, height) {
+  const nx = 2 * (x - window.xMin) / (window.xMax - window.xMin) - 1;
+  const ny = 2 * (y - window.yMin) / (window.yMax - window.yMin) - 1;
+  const nz = 2 * (z - window.zMin) / (window.zMax - window.zMin) - 1;
+
+  const az = (view.azimuth * Math.PI) / 180;
+  const el = (view.elevation * Math.PI) / 180;
+  const ca = Math.cos(az), sa = Math.sin(az);
+  const ce = Math.cos(el), se = Math.sin(el);
+
+  // Rotate around Z (azimuth), then tilt around X (elevation)
+  const x1 = nx * ca - ny * sa;
+  const y1 = nx * sa + ny * ca;
+  const z1 = nz;
+
+  const y2 = y1 * ce - z1 * se;
+  const z2 = y1 * se + z1 * ce;
+
+  const dist = 4.2;
+  const scale = Math.min(width, height) * 0.34 * (dist / (dist - y2 * 0.55));
+  return {
+    sx: width / 2 + x1 * scale,
+    sy: height / 2 - z2 * scale,
+    depth: y2,
+  };
+}
+
+export function sampleSurface3d(expr, window, grid = 16, variables = {}, settings = {}) {
+  const trimmed = String(expr ?? '').trim();
+  if (!trimmed) return [];
+  const ast = parse(trimmed);
+  const rows = [];
+  for (let i = 0; i <= grid; i++) {
+    const x = window.xMin + (window.xMax - window.xMin) * (i / grid);
+    const row = [];
+    for (let j = 0; j <= grid; j++) {
+      const y = window.yMin + (window.yMax - window.yMin) * (j / grid);
+      let z = NaN;
+      try {
+        const res = calculate({
+          source: trimmed,
+          variables: { ...variables, x: approximate(x), y: approximate(y) },
+          settings,
+        }, ast).result;
+        const val = real(res);
+        if (Number.isFinite(val)) z = val;
+      } catch {}
+      row.push({ x, y, z });
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+export function buildMeshFaces3d(gridRows, window, view, width, height, hueOffset = 0) {
+  if (!gridRows.length) return [];
+  const projected = gridRows.map(row => row.map(pt =>
+    Number.isFinite(pt.z)
+      ? { ...projectPoint3d(pt.x, pt.y, Math.max(window.zMin, Math.min(window.zMax, pt.z)), window, view, width, height), z: pt.z }
+      : null));
+  const faces = [];
+  for (let i = 0; i < projected.length - 1; i++) {
+    for (let j = 0; j < projected[i].length - 1; j++) {
+      const p00 = projected[i][j];
+      const p10 = projected[i + 1][j];
+      const p11 = projected[i + 1][j + 1];
+      const p01 = projected[i][j + 1];
+      if (!p00 || !p10 || !p11 || !p01) continue;
+      const depth = (p00.depth + p10.depth + p11.depth + p01.depth) / 4;
+      const zAvg = (p00.z + p10.z + p11.z + p01.z) / 4;
+      const t = Math.max(0, Math.min(1, (zAvg - window.zMin) / (window.zMax - window.zMin)));
+      const hue = (220 - t * 180 + hueOffset + 360) % 360;
+      faces.push({
+        depth,
+        points: `${p00.sx.toFixed(1)},${p00.sy.toFixed(1)} ${p10.sx.toFixed(1)},${p10.sy.toFixed(1)} ${p11.sx.toFixed(1)},${p11.sy.toFixed(1)} ${p01.sx.toFixed(1)},${p01.sy.toFixed(1)}`,
+        fill: `hsla(${hue.toFixed(0)}, 68%, 58%, 0.82)`,
+      });
+    }
+  }
+  faces.sort((a, b) => a.depth - b.depth);
+  return faces;
+}
