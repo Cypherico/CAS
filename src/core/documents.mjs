@@ -225,6 +225,8 @@ function validateDocument(doc) {
           (page.graph.grid !== undefined && !['none', 'lined', 'dotted'].includes(page.graph.grid)) ||
           (page.graph.userWindow !== undefined && !validWindow(page.graph.userWindow)) ||
           (page.graph.geometry !== undefined && !validGeometry(page.graph.geometry)) ||
+          (page.graph.mode3d !== undefined && typeof page.graph.mode3d !== 'boolean') ||
+          (page.graph.graph3d !== undefined && !validGraph3d(page.graph.graph3d)) ||
           !Array.isArray(page.graph.expressions) || page.graph.expressions.length < 1 || page.graph.expressions.length > 8 ||
           !page.graph.expressions.every(source => typeof source === 'string' && source.length <= 2048))) fail();
       if (page.ans !== null) validateValue(page.ans);

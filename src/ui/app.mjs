@@ -23,6 +23,7 @@ import { createSheet, createDataWorkspace } from '../spreadsheet/data-workspace.
 import { createGraphWorkspace } from '../graphs/graph-workspace.mjs';
 import { activeTemplate, contextualTemplate, editMathText, mathClickSelection, paintMathEntry, spatialExpression, structuralDeletion, templateContext, templateIcon, templateRegions } from './templates.mjs';
 import { graphWindow, validWindow } from '../graphs/graph.mjs';
+import { emptyGraph3d } from '../graphs/graph3d.mjs';
 
 const $ = id => document.getElementById(id);
 const entry = $('entry'), history = $('history'), mirror = $('entry-mirror');
@@ -1093,10 +1094,12 @@ function systemWizard(command) {
 
 function named(action) {
   if (action.startsWith('command:')) { insertCommand(action.slice(8)); focusEntry(); return; }
-  if (onGraph() && /^graph-(toggle-(axes|entry)|grid:)/.test(action)) {
-    const page = pageOf(state).graph;
+  if (onGraph() && /^graph-(toggle-(axes|entry|3d)|grid:)/.test(action)) {
+    const page = activePaneOf(pageOf(state)).graph;
     const config = action === 'graph-toggle-axes' ? { axesHidden: !page.axesHidden } :
-      action === 'graph-toggle-entry' ? { entryHidden: !page.entryHidden } : { grid: action.slice(11) };
+      action === 'graph-toggle-entry' ? { entryHidden: !page.entryHidden } :
+      action === 'graph-toggle-3d' ? { mode3d: !page.mode3d, graph3d: page.graph3d ?? emptyGraph3d() } :
+      { grid: action.slice(11) };
     dispatch({ type: 'graph', graph: { ...page, ...config } });
     if (!config.entryHidden && action === 'graph-toggle-entry') graph.focus();
     else $('plot').focus({ preventScroll: true });

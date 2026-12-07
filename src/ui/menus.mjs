@@ -188,6 +188,7 @@ export const graphMenu = graph => [
     action(graph.axesHidden ? 'Show Axes' : 'Hide Axes', 'graph-toggle-axes', '1'),
     group('Grid', [action('No Grid', 'graph-grid:none'), action('Lined Grid', 'graph-grid:lined'), action('Dotted Grid', 'graph-grid:dotted')], '2'),
     action(graph.entryHidden ? 'Show Entry Line' : 'Hide Entry Line', 'graph-toggle-entry', '3'),
+    action(graph.mode3d ? '2D Graphing' : '3D Graphing', 'graph-toggle-3d', '9'),
   ], '2'),
   group('Graph Entry/Edit', [
     action('Function', 'graph-entry:function', '1'),

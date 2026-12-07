@@ -223,6 +223,51 @@ export function createGraphWorkspace(host, onChange) {
     }
     plot.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
     plot.replaceChildren();
+    if (data.mode3d) {
+      const g3 = data.graph3d ?? emptyGraph3d();
+      const w3 = g3.window, v3 = g3.view;
+      const boxCorners = [
+        [w3.xMin, w3.yMin, w3.zMin], [w3.xMax, w3.yMin, w3.zMin],
+        [w3.xMax, w3.yMax, w3.zMin], [w3.xMin, w3.yMax, w3.zMin],
+        [w3.xMin, w3.yMin, w3.zMax], [w3.xMax, w3.yMin, w3.zMax],
+        [w3.xMax, w3.yMax, w3.zMax], [w3.xMin, w3.yMax, w3.zMax],
+      ].map(([cx, cy, cz]) => projectPoint3d(cx, cy, cz, w3, v3, width, height));
+      const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+      if (!data.axesHidden) {
+        for (const [a, b] of edges) {
+          plot.append(svg('line', {
+            x1: boxCorners[a].sx, y1: boxCorners[a].sy,
+            x2: boxCorners[b].sx, y2: boxCorners[b].sy,
+            stroke: '#b9c4cd', 'stroke-width': 1,
+          }));
+        }
+        const axPts = [
+          ['x', projectPoint3d(w3.xMax, 0, 0, w3, v3, width, height), projectPoint3d(w3.xMin, 0, 0, w3, v3, width, height)],
+          ['y', projectPoint3d(0, w3.yMax, 0, w3, v3, width, height), projectPoint3d(0, w3.yMin, 0, w3, v3, width, height)],
+          ['z', projectPoint3d(0, 0, w3.zMax, w3, v3, width, height), projectPoint3d(0, 0, w3.zMin, w3, v3, width, height)],
+        ];
+        for (const [name, pMax, pMin] of axPts) {
+          plot.append(svg('line', { x1: pMin.sx, y1: pMin.sy, x2: pMax.sx, y2: pMax.sy, stroke: '#546773', 'stroke-width': 1.2 }));
+          const lbl = svg('text', { x: pMax.sx + 6, y: pMax.sy + 4, class: 'plot-label plot-axis-name' });
+          lbl.textContent = name;
+          plot.append(lbl);
+        }
+      }
+      g3.expressions.forEach((expr, idx) => {
+        if (!expr?.trim()) return;
+        const rows = sampleSurface3d(expr, w3, v3.grid, variables, settings);
+        const faces = buildMeshFaces3d(rows, w3, v3, width, height, idx * 90);
+        for (const face of faces) {
+          plot.append(svg('polygon', {
+            points: face.points,
+            fill: face.fill,
+            stroke: '#24344044',
+            'stroke-width': 0.6,
+          }));
+        }
+      });
+      return;
+    }
     const { x, y } = scale();
     const { xMin, xMax, yMin, yMax } = data.window;
     const axisY = Math.min(height, Math.max(0, y(0)));
@@ -562,6 +607,35 @@ export function createGraphWorkspace(host, onChange) {
 
   function drawExpressions() {
     expressions.replaceChildren();
+    if (data.mode3d) {
+      const g3 = data.graph3d ?? emptyGraph3d();
+      g3.expressions.forEach((source, index) => {
+        const row = document.createElement('form');
+        const label = document.createElement('label');
+        const name = document.createElement('span');
+        const input = document.createElement('input');
+        name.textContent = 'z' + (index + 1) + '(x,y) = ';
+        name.style.color = colors[index];
+        input.setAttribute('aria-label', 'z' + (index + 1) + '(x,y)');
+        input.value = source;
+        input.placeholder = index === 0 ? 'e.g. x^2 - y^2' : '';
+        input.addEventListener('change', () => {
+          const nextExprs = [...g3.expressions];
+          nextExprs[index] = input.value;
+          update({ ...data, graph3d: { ...g3, expressions: nextExprs } });
+        });
+        row.addEventListener('submit', e => {
+          e.preventDefault();
+          const nextExprs = [...g3.expressions];
+          nextExprs[index] = input.value;
+          update({ ...data, graph3d: { ...g3, expressions: nextExprs } });
+        });
+        label.append(name, input);
+        row.append(label);
+        expressions.append(row);
+      });
+      return;
+    }
     const previous = document.createElement('button');
     const next = document.createElement('button');
     for (const [button, direction, label, glyph] of [[previous, -1, 'Previous function', '‹'], [next, 1, 'Next function', '›']]) {
@@ -1666,6 +1740,15 @@ export function createGraphWorkspace(host, onChange) {
     }
     if (drag?.id === event.pointerId && (drag.moved || Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 5)) {
       drag.moved = true;
+      if (data.mode3d) {
+        const g3 = data.graph3d ?? emptyGraph3d();
+        const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+        drag.x = event.clientX; drag.y = event.clientY;
+        const azimuth = (g3.view.azimuth - dx * 0.5 + 360) % 360;
+        const elevation = Math.max(-85, Math.min(85, g3.view.elevation + dy * 0.5));
+        update({ ...data, graph3d: { ...g3, view: { ...g3.view, azimuth, elevation } } });
+        return;
+      }
       plot.classList.add(drag.item ? 'moving-label' : 'panning');
       cancelAnimationFrame(panFrame);
       const point = viewportPosition(event);
