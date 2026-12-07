@@ -2,8 +2,8 @@ import { hasStatCalculation, statCalculation } from '../statistics/stat-calculat
 import { trigTransform } from '../calculus/trig-transforms.mjs';
 import { hasInference, infer } from '../statistics/inference.mjs';
 import { parse } from './parser.mjs';
-import { approximate, approximateFraction, basedExact, exact, factorInteger, gcd, integer, numeric, real } from './numbers.mjs';
-import { approximateValue, callableValue, collectExactSum, combine, complexParts, constant, doneValue, infinitySign, isInfinity, list, makeComplex, operation, polarValue, squareRoot, symbol, truth, undefValue, zero } from './values.mjs';
+import { approximate, approximateFraction, basedExact, exact, factorInteger, gcd, integer, isPrimeInteger, numeric, real } from './numbers.mjs';
+import { approximateValue, callableValue, collectExactSum, combine, complexParts, constant, doneValue, format as formatValueForString, infinitySign, isInfinity, list, makeComplex, operation, polarValue, squareRoot, symbol, truth, undefValue, zero } from './values.mjs';
 import { clearSymbolicDivisors, eliminatePolynomialPair, polynomialCommand, rationalForm, solveRealCondition } from '../algebra/polynomial.mjs';
 import { solveHarmonics } from '../algebra/harmonic-solver.mjs';
 import { numericalRoots, numericalSolve } from '../algebra/numerical-solver.mjs';
@@ -12,6 +12,7 @@ import { linearSystem, splitEquations } from '../algebra/linear-system.mjs';
 import { angleScale, trig, trigNames } from '../calculus/numeric-functions.mjs';
 import { isolateElementary, reduceTrigZero, removeNonzeroFactors } from '../algebra/elementary-solver.mjs';
 import { calculateCollection, collectionElement, collectionCommands, collectionLabels, matrix, transposeMatrix } from './collections.mjs';
+import { convertQuantity, convertTemperature, unitEntry } from './units.mjs';
 
 import { distribution, distributionCommands } from '../statistics/distributions.mjs';
 import { antiderivative, containsSymbol, diffExpr, limitExpr, numericalExtrema, numericalIntegrate, numericalSlope, seqAggregate, substituteValue, tangentOrNormal, taylorExpr, seriesExpr, dominantTermExpr, impDifExpr, piecewiseIntervals, solveOdeSymbolic } from '../calculus/calculus.mjs';
@@ -19,16 +20,19 @@ import { antiderivative, containsSymbol, diffExpr, limitExpr, numericalExtrema, 
 const polynomial = {
   expand: [1, 2], factor: [1, 2], zeros: [2], czeros: [2], completesquare: [2],
   polycoeffs: [1, 2], polydegree: [1, 2], polyroots: [1, 2], cpolyroots: [1, 2],
-  polyquotient: [2, 3], polyremainder: [2, 3],
+  polyquotient: [2, 3], polyremainder: [2, 3], cfactor: [1, 2], polygcd: [2, 3],
 };
 export const commands = {
-  abs: [1], approx: [1],
+  abs: [1], approx: [1], exact: [1, 2], intdiv: [2], isprime: [1], when: [2, 3, 4], iffn: [2, 3, 4],
   comdenom: [1, 2], propfrac: [1, 2], getnum: [1], getdenom: [1], left: [1], right: [1],
   texpand: [1], tcollect: [1], arclen: [4], taylor: [3, 4], series: [3, 4], dominantterm: [2, 3], impdif: [3, 4], desolve: [3], approxrational: [1, 2], remain: [2], ceiling: [1], cos: [1], floor: [1], gcd: [2], lcm: [2],
   ln: [1], root: [1, 2], log: [1, 2], ncr: [2], npr: [2], polyeval: [2],
   domain: [2], exp: [1], fmin: [2, 3, 4], fmax: [2, 3, 4], nfmin: [2, 3, 4], nfmax: [2, 3, 4],
   nint: [4], sumseq: [4], prodseq: [4], round: [1, 2], sqrt: [1], not: [1], nsolve: [2, 3, 4],
   sign: [1], ipart: [1], fpart: [1], int: [1], mod: [2], real: [1], imag: [1], conj: [1], angle: [1],
+  countif: [2], sumif: [2, 3], constructmat: [5], randmat: [2], randpoly: [2], randsamp: [2, 3],
+  avgrc: [2, 3], centraldiff: [2, 3], 'p►rx': [2], 'p►ry': [2], 'r►pr': [2], 'r►pθ': [2],
+  gettype: [1], string: [1], instring: [2, 3], mid: [2, 3], ord: [1], char: [1], tmpcnv: [2], deltatmpcnv: [2],
   ...Object.fromEntries([...trigNames].map(name => [name, [1]])),
   d: [2, 3], derivative: [2, 3], nderivative: [2, 3], integral: [2, 3, 4], tangentline: [2, 3], normalline: [2, 3], limit: [3, 4], piecewise: null, seq: [4, 5],
   ...distributionCommands, ...polynomial, ...collectionCommands, solve: null, csolve: null, linsolve: null,
@@ -57,7 +61,11 @@ const commandNames = {
   completesquare: 'completeSquare', tangentline: 'tangentLine', normalline: 'normalLine', nderivative: 'nDerivative',
   ncr: 'nCr', npr: 'nPr', csolve: 'cSolve', nsolve: 'nSolve', linsolve: 'linSolve', czeros: 'cZeros',
   polycoeffs: 'polyCoeffs', polydegree: 'polyDegree', polyeval: 'polyEval', polyroots: 'polyRoots', cpolyroots: 'cPolyRoots',
-  polyquotient: 'polyQuotient', polyremainder: 'polyRemainder', ...collectionLabels,
+  polyquotient: 'polyQuotient', polyremainder: 'polyRemainder', cfactor: 'cFactor', polygcd: 'polyGcd',
+  intdiv: 'intDiv', isprime: 'isPrime', iffn: 'ifFn', countif: 'countIf', sumif: 'sumIf',
+  constructmat: 'constructMat', randmat: 'randMat', randpoly: 'randPoly', randsamp: 'randSamp',
+  avgrc: 'avgRC', centraldiff: 'centralDiff', 'p►rx': 'P►Rx', 'p►ry': 'P►Ry', 'r►pr': 'R►Pr', 'r►pθ': 'R►Pθ',
+  gettype: 'getType', instring: 'inString', tmpcnv: 'tmpCnv', deltatmpcnv: 'ΔtmpCnv', ...collectionLabels,
 };
 export const catalog = Object.keys(commands).filter(name => name !== 'not').sort().map(name => commandNames[name] ?? name);
 
@@ -234,7 +242,7 @@ function mathFunction(name, args, settings) {
     };
     return apply(a);
   }
-  const scalarFunction = trigNames.has(name) || ['abs', 'sqrt', 'root', 'ln', 'log', 'exp', 'sign', 'ipart', 'fpart', 'int'].includes(name);
+  const scalarFunction = trigNames.has(name) || ['abs', 'sqrt', 'root', 'ln', 'log', 'exp', 'sign', 'ipart', 'fpart', 'int', 'floor', 'ceiling', 'round', 'exact', 'isprime', 'ord', 'char'].includes(name);
   if (['sin', 'cos', 'tan'].includes(name)) {
     const coefficient = settings.angle === 'degree' ? a : settings.angle === 'gradian' ? null : piMultiple(a);
     if (coefficient?.type === 'exact') {
@@ -244,6 +252,7 @@ function mathFunction(name, args, settings) {
     }
   }
   if (scalarFunction && a.type === 'list') return list(a.items.map(item => mathFunction(name, [item, ...args.slice(1)], settings)));
+  if (scalarFunction && a.type === 'matrix') return matrix(a.rows.map(row => row.map(item => mathFunction(name, [item, ...args.slice(1)], settings))));
   if (settings.complex === 'rectangular' && ['exp', 'ln', 'log', 'sin', 'cos', 'tan'].includes(name)) {
     const parts = rectangularParts(a);
     const radians = { ...settings, angle: 'radian' };
@@ -274,10 +283,10 @@ function mathFunction(name, args, settings) {
       }
     }
   }
-  if ((a?.display === 'deg' || a?.display === 'dms') && ['sin', 'cos', 'tan', 'csc', 'sec', 'cot'].includes(name)) {
+  if ((a?.display === 'deg' || a?.display === 'dms' || a?.display === 'rad' || a?.display === 'grad') && ['sin', 'cos', 'tan', 'csc', 'sec', 'cot'].includes(name)) {
     const marked = { ...a };
     delete marked.display;
-    return trig(name, marked, 'degree');
+    return trig(name, marked, a.display === 'rad' ? 'radian' : a.display === 'grad' ? 'gradian' : 'degree');
   }
   if (name === 'exp') return a.type === 'approximate' ? approximate(Math.exp(a.value)) : combine('^', constant('e'), a);
   if (name === 'root') {
@@ -316,6 +325,87 @@ function mathFunction(name, args, settings) {
     if (a.type === 'constant' && ['pi', 'e'].includes(a.name) ||
         a.type === 'function' && a.name === 'sqrt' && numeric(a.args[0]) && real(a.args[0]) >= 0) return a;
   }
+  if (name === 'exact') {
+    if (b && (!numeric(b) || !Number.isFinite(real(b)) || real(b) < 0)) {
+      throw new RangeError('Tolerance must be a finite nonnegative number.');
+    }
+    const convert = value => {
+      if (value.type === 'list') return list(value.items.map(convert));
+      if (value.type === 'matrix') return matrix(value.rows.map(row => row.map(convert)));
+      if (value.type === 'exact') return value;
+      const input = toApproximate(value);
+      return numeric(input) ? approximateFraction(real(input), b ? real(b) : undefined) : value;
+    };
+    return convert(a);
+  }
+  if (name === 'intdiv') {
+    const divide = (left, right) => {
+      if (left.type === 'list' && right.type === 'list' && left.items.length === right.items.length) {
+        return list(left.items.map((item, i) => divide(item, right.items[i])));
+      }
+      if (left.type === 'matrix' && right.type === 'matrix' && left.rows.length === right.rows.length &&
+          left.rows[0].length === right.rows[0].length) {
+        return matrix(left.rows.map((row, i) => row.map((item, j) => divide(item, right.rows[i][j]))));
+      }
+      if (!numeric(left) || !numeric(right)) throw new TypeError('Use numbers or lists or matrices of matching size.');
+      if (zero(right)) throw new RangeError('Division by zero.');
+      if (left.type === 'exact' && right.type === 'exact') {
+        return exact((BigInt(left.n) * BigInt(right.d)) / (BigInt(left.d) * BigInt(right.n)));
+      }
+      return approximate(Math.trunc(real(left) / real(right)));
+    };
+    return divide(a, b);
+  }
+  if (name === 'isprime') {
+    const n = integer(a);
+    return truth(n >= 2n && isPrimeInteger(n));
+  }
+  if (name === 'p►rx' || name === 'p►ry') {
+    if (!numeric(a)) throw new TypeError('Expected a numeric radius.');
+    const trigName = name === 'p►rx' ? 'cos' : 'sin';
+    return combine('*', a, mathFunction(trigName, [b], settings));
+  }
+  if (name === 'r►pr' || name === 'r►pθ') {
+    if (!numeric(a) || !numeric(b)) throw new TypeError('Expected numeric coordinates.');
+    if (name === 'r►pr') return squareRoot(combine('+', combine('*', a, a), combine('*', b, b)));
+    return mathFunction('angle', [makeComplex(a, b)], settings);
+  }
+  if (name === 'tmpcnv' || name === 'deltatmpcnv') {
+    return convertTemperature(a, b, name === 'deltatmpcnv');
+  }
+  if (name === 'string') {
+    return { type: 'string', value: a.type === 'string' ? a.value : formatValueForString(a) };
+  }
+  if (name === 'ord') {
+    if (a.type !== 'string' || !a.value.length) throw new TypeError('Expected a nonempty string.');
+    return exact(BigInt(a.value.codePointAt(0)));
+  }
+  if (name === 'char') {
+    const code = Number(integer(a));
+    if (code < 0 || code > 0x10FFFF) throw new RangeError('Character code out of range.');
+    return { type: 'string', value: String.fromCodePoint(code) };
+  }
+  if (name === 'instring') {
+    if (a.type !== 'string' || b.type !== 'string') throw new TypeError('inString expects string arguments.');
+    const start = args[2] ? Number(integer(args[2])) : 1;
+    if (start < 1) throw new RangeError('Start position must be at least 1.');
+    const idx = a.value.indexOf(b.value, start - 1);
+    return exact(BigInt(idx === -1 ? 0 : idx + 1));
+  }
+  if (name === 'mid') {
+    const start = Number(integer(b));
+    if (start < 1) throw new RangeError('Start position must be at least 1.');
+    const count = args[2] ? Number(integer(args[2])) : undefined;
+    if (count !== undefined && count < 0) throw new RangeError('Count must be nonnegative.');
+    if (a.type === 'string') {
+      const chars = Array.from(a.value);
+      return { type: 'string', value: chars.slice(start - 1, count === undefined ? undefined : start - 1 + count).join('') };
+    }
+    if (a.type === 'list') {
+      return list(a.items.slice(start - 1, count === undefined ? undefined : start - 1 + count));
+    }
+    throw new TypeError('mid expects a string or list.');
+  }
   if (!args.every(numeric)) {
     if (!scalarFunction) throw new TypeError('Expected real numeric arguments.');
     return { type: 'function', name, args };
@@ -350,9 +440,15 @@ function mathFunction(name, args, settings) {
     return a.type === 'exact' ? exact(BigInt(value)) : approximate(value);
   }
   if (name === 'int' || name === 'ipart' || name === 'fpart') {
+    if (a.type === 'exact') {
+      const n = BigInt(a.n), d = BigInt(a.d);
+      if (name === 'ipart') return exact(n / d);
+      if (name === 'fpart') return exact(n % d, d);
+      return exact(n / d - (n % d !== 0n && n < 0n ? 1n : 0n));
+    }
     const rounded = name === 'int' ? Math.floor(real(a)) : Math.trunc(real(a));
     const value = name === 'fpart' ? real(a) - rounded : rounded;
-    return a.type === 'exact' ? exact(BigInt(value)) : approximate(value);
+    return approximate(value);
   }
   if (name === 'floor' || name === 'ceiling') {
     if (a.type !== 'exact') return approximate(name === 'floor' ? Math.floor(a.value) : Math.ceil(a.value));
@@ -427,11 +523,18 @@ function inferVariable(...values) {
 
 function logical(op, left, right) {
   if (left.type === 'boolean' && right.type === 'boolean') {
-    return truth(op === 'and' ? left.value && right.value : left.value || right.value);
+    const a = left.value, b = right.value;
+    const map = {
+      and: a && b, or: a || b, xor: a !== b, nand: !(a && b), nor: !(a || b), '⇒': !a || b, '⇔': a === b,
+    };
+    return truth(map[op]);
   }
-  if (numeric(left) && numeric(right)) {
+  if (numeric(left) && numeric(right) && ['and', 'or', 'xor', 'nand', 'nor'].includes(op)) {
     const a = integer(left), b = integer(right);
-    return exact(BigInt.asIntN(64, op === 'and' ? a & b : a | b));
+    const map = {
+      and: a & b, or: a | b, xor: a ^ b, nand: ~(a & b), nor: ~(a | b),
+    };
+    return exact(BigInt.asIntN(64, map[op]));
   }
   if (numeric(left) || numeric(right) || [left, right].some(value => ['list', 'string', 'matrix'].includes(value.type))) {
     throw new TypeError('Expected two Boolean expressions or two integers.');
@@ -440,6 +543,7 @@ function logical(op, left, right) {
 }
 
 const plottableCommands = new Set(['sqrt', 'root', 'abs', 'ln', 'log', 'exp', 'floor', 'ceiling', 'round', 'not', 'piecewise',
+  'when', 'iffn', 'min', 'max', 'intdiv', 'avgrc', 'centraldiff',
   'polyeval', 'd', 'derivative', 'nderivative', ...Object.keys(distributionCommands).filter(name => !name.startsWith('rand')), ...trigNames]);
 
 export function calculate({ source, variables = {}, ans, settings = {}, forceApproximate = false }, ast = parse(source), plotting = false) {
@@ -1571,9 +1675,23 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
   function visit(node, ignored = new Set()) {
     if (++steps > 512) throw new RangeError('Calculation exceeds the operation limit.');
     switch (node.type) {
+      case 'comment': return doneValue();
       case 'number': return numberLiteral(node.value, settings.mode);
       case 'based': return basedExact(BigInt((node.base === 2 ? '0b' : '0x') + node.value), node.base);
+      case 'unit': return unitEntry(node.name);
       case 'string': return { type: 'string', value: node.value };
+      case 'subscript': {
+        const target = visit(node.target, ignored);
+        const indexValues = node.indices.map(item => visit(item, ignored));
+        if (target.type === 'string') {
+          if (indexValues.length !== 1) throw new TypeError('Strings take one subscript index.');
+          const chars = Array.from(target.value);
+          const idx = Number(integer(indexValues[0]));
+          if (idx < 1 || idx > chars.length) throw new RangeError('Index is outside the collection bounds.');
+          return { type: 'string', value: chars[idx - 1] };
+        }
+        return collectionElement(target, indexValues);
+      }
       case 'name': {
         if (ignored.has(node.name)) return sample?.get(node.name) ?? symbol(node.name);
         if (parameters.has(node.name)) return parameters.get(node.name);
@@ -1642,9 +1760,9 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
           if (!numeric(value)) throw new TypeError('Percent requires a numeric value.');
           return combine('*', value, exact(1n, 100n));
         }
-        if (node.op === 'deg') {
-          if (!numeric(value)) throw new TypeError('The degree symbol requires a numeric value.');
-          return { ...value, display: 'deg' };
+        if (node.op === 'deg' || node.op === 'rad' || node.op === 'grad') {
+          if (!numeric(value)) throw new TypeError('The angle symbol requires a numeric value.');
+          return { ...value, display: node.op };
         }
         throw new TypeError('The ' + node.op + ' unit suffix is not supported.');
       }
@@ -1743,11 +1861,12 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
           left = toApproximate(left);
           right = toApproximate(right);
         }
+        if (node.op === '►') return convertQuantity(left, right);
         if (node.op === '/') {
           const numerator = piMultiple(left), denominator = piMultiple(right);
           if (numerator && denominator && !zero(denominator)) return combine('/', numerator, denominator);
         }
-        return ['and', 'or'].includes(node.op) ? logical(node.op, left, right) : compareOrCombine(node.op, left, right);
+        return ['and', 'or', 'xor', 'nand', 'nor', '⇒', '⇔'].includes(node.op) ? logical(node.op, left, right) : compareOrCombine(node.op, left, right);
       }
       case 'call': {
         const { name, args } = node;
@@ -1762,6 +1881,147 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
           finally { parameters = enclosing; }
         }
         if (plotting && !plottableCommands.has(name)) throw new TypeError('Command is unavailable in a graph expression: ' + name + '.');
+        if (name === 'when' || name === 'iffn') {
+          const cond = visit(args[0], ignored);
+          if (cond.type === 'boolean') {
+            return cond.value ? visit(args[1], ignored) : args[2] ? visit(args[2], ignored) : undefValue();
+          }
+          if (cond.type === 'undef' && args[3]) return visit(args[3], ignored);
+          return { type: 'function', name, args: args.map(arg => visit(arg, ignored)) };
+        }
+        if (name === 'gettype') {
+          const arg = args[0];
+          if (arg.type === 'name' && !own(constants, arg.name) && !own(scope, arg.name) && !constraints.has(arg.name) && !parameters.has(arg.name) && !(arg.name === 'ans' && ans)) {
+            return { type: 'string', value: 'NONE' };
+          }
+          const val = visit(arg, ignored);
+          const typeMap = {
+            exact: 'NUM', approximate: 'NUM', list: 'LIST', matrix: 'MAT', string: 'STR',
+            boolean: 'EXPR', callable: val.kind === 'prgm' ? 'PRGM' : 'FUNC', quantity: 'UNIT',
+            symbol: 'VAR', operation: 'EXPR', function: 'EXPR',
+          };
+          return { type: 'string', value: typeMap[val.type] ?? 'OTHER' };
+        }
+        if (name === 'constructmat') {
+          const iName = variableSpec(args[1], false).name;
+          const jName = variableSpec(args[2], false).name;
+          if (iName === jName) throw new TypeError('Use distinct row and column index variables.');
+          const rows = Number(integer(visit(args[3], ignored)));
+          const cols = Number(integer(visit(args[4], ignored)));
+          if (rows < 1 || rows > 64 || cols < 1 || cols > 64 || rows * cols > 512) {
+            throw new RangeError('Matrix dimensions exceed the allowed limit.');
+          }
+          const prevI = constraints.get(iName), prevJ = constraints.get(jName);
+          const free = new Set(ignored);
+          free.delete(iName);
+          free.delete(jName);
+          const out = [];
+          try {
+            for (let r = 1; r <= rows; r++) {
+              constraints.set(iName, exact(BigInt(r)));
+              const row = [];
+              for (let c = 1; c <= cols; c++) {
+                constraints.set(jName, exact(BigInt(c)));
+                row.push(visit(args[0], free));
+              }
+              out.push(row);
+            }
+          } finally {
+            if (prevI === undefined) constraints.delete(iName); else constraints.set(iName, prevI);
+            if (prevJ === undefined) constraints.delete(jName); else constraints.set(jName, prevJ);
+          }
+          return matrix(out);
+        }
+        if (name === 'randmat') {
+          const rows = Number(integer(visit(args[0], ignored)));
+          const cols = Number(integer(visit(args[1], ignored)));
+          if (rows < 1 || rows > 64 || cols < 1 || cols > 64 || rows * cols > 512) {
+            throw new RangeError('Matrix dimensions exceed the allowed limit.');
+          }
+          return matrix(Array.from({ length: rows }, () =>
+            Array.from({ length: cols }, () => exact(BigInt(Math.floor(Math.random() * 19) - 9)))));
+        }
+        if (name === 'randpoly') {
+          const variable = variableSpec(args[0], false).name;
+          const deg = Number(integer(visit(args[1], ignored)));
+          if (deg < 0 || deg > 12) throw new RangeError('Polynomial degree must be between 0 and 12.');
+          let poly = exact(0n);
+          for (let d = deg; d >= 0; d--) {
+            let coeff = Math.floor(Math.random() * 19) - 9;
+            if (d === deg && deg > 0 && coeff === 0) coeff = 1;
+            if (coeff === 0 && deg > 0) continue;
+            const c = exact(BigInt(coeff));
+            const term = d === 0 ? c : d === 1 ? combine('*', c, symbol(variable)) : combine('*', c, operation('^', symbol(variable), exact(BigInt(d))));
+            poly = zero(poly) ? term : combine('+', poly, term);
+          }
+          return poly;
+        }
+        if (name === 'randsamp') {
+          const sourceList = visit(args[0], ignored);
+          if (sourceList.type !== 'list' || !sourceList.items.length) throw new TypeError('Expected a nonempty list.');
+          const count = Number(integer(visit(args[1], ignored)));
+          const noRepl = args[2] ? real(toApproximate(visit(args[2], ignored))) !== 0 : false;
+          if (count < 1 || count > 128) throw new RangeError('Sample count must be between 1 and 128.');
+          if (noRepl && count > sourceList.items.length) throw new RangeError('Sample size exceeds list length without replacement.');
+          const pool = [...sourceList.items];
+          const picked = [];
+          for (let i = 0; i < count; i++) {
+            const idx = Math.floor(Math.random() * pool.length);
+            picked.push(pool[idx]);
+            if (noRepl) pool.splice(idx, 1);
+          }
+          return list(picked);
+        }
+        if (name === 'countif' || name === 'sumif') {
+          const sourceList = visit(args[0], ignored);
+          if (sourceList.type !== 'list') throw new TypeError('Expected a list.');
+          const criteria = visit(args[1], ignored);
+          const sumList = args[2] ? visit(args[2], ignored) : sourceList;
+          if (sumList.type !== 'list' || sumList.items.length !== sourceList.items.length) {
+            throw new RangeError('Sum list must match the criteria list length.');
+          }
+          const match = item => {
+            if (criteria.type === 'string') {
+              const m = /^(<=|>=|<>|!=|\/=|≤|≥|≠|<|>|=)?\s*(.+)$/.exec(criteria.value.trim());
+              if (!m) return false;
+              const opMap = { '<=': '≤', '>=': '≥', '<>': '≠', '!=': '≠', '/=': '≠' };
+              const op = opMap[m[1]] ?? m[1] ?? '=';
+              const rhs = calculate({ source: m[2], variables: scope, settings }).result;
+              const cmp = combine(op, item, rhs);
+              return cmp.type === 'boolean' && cmp.value;
+            }
+            const cmp = combine('=', item, criteria);
+            return cmp.type === 'boolean' && cmp.value;
+          };
+          let totalCount = 0n;
+          let totalSum = exact(0n);
+          for (let i = 0; i < sourceList.items.length; i++) {
+            if (match(sourceList.items[i])) {
+              totalCount++;
+              if (name === 'sumif') totalSum = combine('+', totalSum, sumList.items[i]);
+            }
+          }
+          return name === 'countif' ? exact(totalCount) : totalSum;
+        }
+        if (name === 'avgrc' || name === 'centraldiff') {
+          const variable = variableSpec(args[1], false).name;
+          const free = new Set([...ignored, variable]);
+          const expr = visit(args[0], free);
+          const step = args[2] ? visit(args[2], ignored) : exact(1n, 1000n);
+          const atVar = parameters.get(variable) ?? constraints.get(variable) ?? sample?.get(variable) ?? scope[variable] ?? symbol(variable);
+          const plus = resolveFunctions(substituteValue(expr, variable, combine('+', atVar, step)));
+          if (name === 'avgrc') {
+            const base = resolveFunctions(substituteValue(expr, variable, atVar));
+            return combine('/', combine('-', plus, base), step);
+          }
+          const minus = resolveFunctions(substituteValue(expr, variable, combine('-', atVar, step)));
+          return combine('/', combine('-', plus, minus), combine('*', exact(2n), step));
+        }
+        if (name === 'charpoly') {
+          const mat = visit(args[0], ignored);
+          const variable = variableSpec(args[1], false).name;
+          return calculateCollection('charpoly', [mat, symbol(variable)], { approximate: approximating || Boolean(sample) });
+        }
         if (name === 'piecewise') {
           if (!args.length) throw new TypeError('Supply at least one expression.');
           for (let i = 0; i < args.length; i += 2) {
@@ -1843,7 +2103,7 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
           }
         }
         if (own(polynomial, name)) {
-          if (name === 'polyquotient' || name === 'polyremainder') {
+          if (name === 'polyquotient' || name === 'polyremainder' || name === 'polygcd') {
             if (args[2] && !validVariable(args[2])) throw new TypeError('Expected a variable name.');
             const variable = args[2]?.name;
             const free = variable ? new Set([...ignored, variable]) : ignored;
