@@ -202,8 +202,13 @@ export const insertMenu = [
 ];
 
 export const documentMenu = [
-  action('New Document', 'new'), action('Open Document…', 'open'), action('Save Document…', 'save'),
-  group('Insert', insertMenu), action('Document Settings…', 'settings'),
+  action('New Document', 'new'),
+  action('Saved Files…', 'open-local'),
+  action('Save in Browser…', 'save-local'),
+  action('Open Document…', 'open'),
+  action('Save Document…', 'save'),
+  group('Insert', insertMenu),
+  action('Document Settings…', 'settings'),
 ];
 
 export const trigMenu = ['sin', 'cos', 'tan', 'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh']

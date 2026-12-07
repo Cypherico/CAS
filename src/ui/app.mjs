@@ -6,6 +6,7 @@ import { catalog, systemVariableError } from '../core/engine.mjs';
 import { controls } from '../core/controls.mjs';
 import { createSession, pageOf, problemOf, reduce } from '../core/session.mjs';
 import { decodeDocument, decodeRecovery, encodeDocument, encodeRecovery, newDocument, storageKey } from '../core/documents.mjs';
+import { deleteSavedFile, listSavedFiles, loadSavedFile, renameSavedFile, saveSavedFile } from '../core/file-library.mjs';
 import { format } from '../core/values.mjs';
 import { mathDisplay } from './math-display.mjs';
 import { calculatorMenu, documentMenu, insertMenu, trigMenu, inequalityMenu, templateMenu, symbolMenu, graphMenu, graphAnalysis, distributionFields, sheetMenu } from './menus.mjs';
@@ -22,6 +23,7 @@ const entry = $('entry'), history = $('history'), mirror = $('entry-mirror');
 const distributionDialog = $('distribution-dialog');
 const systemDialog = $('system-dialog');
 const limitDialog = $('limit-dialog'), limitForm = $('limit-form');
+const filesDialog = $('files-dialog'), filesSaveForm = $('files-save-form'), filesNameInput = $('files-name-input'), savedFilesList = $('saved-files-list'), filesStatus = $('files-status');
 const sheet = createSheet($('sheet-page'), value => dispatch({ type: 'sheet', sheet: value }),
   axes => replaceContext('addPage', { data: axes }));
 const dataPage = createDataWorkspace($('data-page'), data => dispatch({ type: 'data', data }));
@@ -118,6 +120,7 @@ let visibleHistory, visibleDigits, visibleBindings, shownTabs;
 let workspacePageId = 0;
 let paletteMode = 'catalog';
 let menuName = '';
+let activeSavedFile = '';
 let menuStack = [];
 let reviewingSpelling = false;
 const editUndo = [], editRedo = [];
@@ -1026,6 +1029,8 @@ function named(action) {
     case 'home-menu': openMenu(action, 'Home', [
       { label: 'Scratchpad Calculate', action: 'scratch' },
       { label: 'New Document', action: 'new' },
+      { label: 'Saved Files…', action: 'open-local' },
+      { label: 'Save in Browser…', action: 'save-local' },
       { label: 'Open Document…', action: 'open' },
       { label: 'Document Settings…', action: 'settings' },
     ]); return;
@@ -1041,9 +1046,12 @@ function named(action) {
     case 'new':
       if ((!state.document.problems.some(p => p.pages.some(page => page.history.length || page.graph?.expressions.some(Boolean) || page.sheet || page.data || page.python?.source) || Object.keys(p.variables).length) && !state.input) ||
           window.confirm('Start a new document? Save a copy first to keep the current document.')) {
+        activeSavedFile = '';
         replaceContext('document', { document: newDocument() });
       }
       return;
+    case 'open-local': openFilesDialog('open'); return;
+    case 'save-local': openFilesDialog('save'); return;
     case 'open': if (native) post('open'); else $('open-file').click(); return;
     case 'save': {
       try {
@@ -1516,6 +1524,140 @@ $('settings-form').addEventListener('submit', event => {
   }
   dispatch({ type: 'settings', settings });
 });
+
+function formatFileSize(bytes) {
+  return bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(2)} MB`;
+}
+
+function formatFileDate(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+async function renderSavedFilesList() {
+  try {
+    const files = await listSavedFiles();
+    savedFilesList.replaceChildren();
+    if (!files.length) {
+      const empty = document.createElement('p');
+      empty.className = 'saved-file-empty';
+      empty.textContent = 'No files saved in this browser yet. Enter a name above to save your current document.';
+      savedFilesList.append(empty);
+      return;
+    }
+    for (const file of files) {
+      const row = document.createElement('div');
+      row.className = 'saved-file-row';
+      const info = document.createElement('div');
+      info.className = 'saved-file-info';
+      const title = document.createElement('div');
+      title.className = 'saved-file-name';
+      title.textContent = file.name;
+      const meta = document.createElement('div');
+      meta.className = 'saved-file-meta';
+      const parts = [
+        `${file.pages ?? 1} ${(file.pages ?? 1) === 1 ? 'page' : 'pages'}`,
+        formatFileSize(file.size ?? 0),
+        formatFileDate(file.updatedAt),
+      ].filter(Boolean);
+      meta.textContent = parts.join(' · ');
+      info.append(title, meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'saved-file-actions';
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.textContent = 'Open';
+      openBtn.addEventListener('click', async () => {
+        try {
+          const { entry: loadedEntry, document: opened } = await loadSavedFile(file.id);
+          const hasWork = state.document.problems.some(p => p.pages.some(page => page.history.length || page.graph?.expressions.some(Boolean) || page.sheet || page.data || page.python?.source) || Object.keys(p.variables).length);
+          if ((!hasWork && !state.input) || window.confirm(`Open "${loadedEntry.name}" and replace the current document?`)) {
+            activeSavedFile = loadedEntry.name;
+            replaceContext('document', { document: opened });
+            $('message').textContent = `Opened "${loadedEntry.name}".`;
+            filesDialog.close();
+            focusEntry();
+          }
+        } catch (error) {
+          filesStatus.textContent = error.message;
+        }
+      });
+
+      const renameBtn = document.createElement('button');
+      renameBtn.type = 'button';
+      renameBtn.textContent = 'Rename';
+      renameBtn.addEventListener('click', async () => {
+        const nextName = window.prompt('Rename saved file', file.name);
+        if (nextName === null) return;
+        try {
+          const updated = await renameSavedFile(file.id, nextName);
+          if (activeSavedFile.toLowerCase() === file.name.toLowerCase()) activeSavedFile = updated.name;
+          filesStatus.textContent = `Renamed to "${updated.name}".`;
+          await renderSavedFilesList();
+        } catch (error) {
+          filesStatus.textContent = error.message;
+        }
+      });
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'saved-file-delete';
+      deleteBtn.textContent = 'Delete';
+      deleteBtn.addEventListener('click', async () => {
+        if (!window.confirm(`Delete "${file.name}" from browser storage?`)) return;
+        try {
+          await deleteSavedFile(file.id);
+          if (activeSavedFile.toLowerCase() === file.name.toLowerCase()) activeSavedFile = '';
+          filesStatus.textContent = `Deleted "${file.name}".`;
+          await renderSavedFilesList();
+        } catch (error) {
+          filesStatus.textContent = error.message;
+        }
+      });
+
+      actions.append(openBtn, renameBtn, deleteBtn);
+      row.append(info, actions);
+      savedFilesList.append(row);
+    }
+  } catch (error) {
+    filesStatus.textContent = error.message;
+  }
+}
+
+async function openFilesDialog(mode = 'open') {
+  closeMenu();
+  filesStatus.textContent = '';
+  filesNameInput.value = activeSavedFile || '';
+  await renderSavedFilesList();
+  if (!filesDialog.open) filesDialog.showModal();
+  if (mode === 'save' || !savedFilesList.querySelector('.saved-file-row')) {
+    filesNameInput.focus();
+    filesNameInput.select();
+  } else {
+    savedFilesList.querySelector('button')?.focus();
+  }
+}
+
+filesSaveForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  filesStatus.textContent = '';
+  try {
+    const saved = await saveSavedFile(filesNameInput.value, state.document);
+    activeSavedFile = saved.name;
+    filesNameInput.value = saved.name;
+    filesStatus.textContent = `Saved "${saved.name}" in browser storage.`;
+    $('message').textContent = `Saved "${saved.name}".`;
+    await renderSavedFilesList();
+  } catch (error) {
+    filesStatus.textContent = error.message;
+  }
+});
+$('files-close').addEventListener('click', () => { filesDialog.close(); focusEntry(); });
+$('files-import').addEventListener('click', () => { filesDialog.close(); $('open-file').click(); });
+$('files-export').addEventListener('click', () => named('save'));
+
 function openDocument(contents) {
   try {
     const opened = decodeDocument(contents);

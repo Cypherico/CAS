@@ -405,3 +405,19 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 .plot-inequality-region { fill-opacity: .17; pointer-events: none; }
 .plot-inequality-open { stroke-dasharray: 5 4; }
 .plot-curve-hidden { stroke-opacity: .35; stroke-dasharray: 4 4; }
+
+#files-dialog { width: min(calc(100vw - 24px), 480px); }
+#files-dialog > header { margin-bottom: 10px; }
+.files-save-form { display: flex; gap: 7px; margin-bottom: 8px; }
+.files-save-form input { flex: 1; min-width: 0; }
+#files-status { display: block; min-height: 18px; margin-bottom: 6px; font-size: 12px; color: var(--accent); }
+#files-status:empty { display: none; }
+.saved-files-list { display: grid; gap: 6px; max-height: 280px; overflow: auto; margin: 4px 0 10px; }
+.saved-file-empty { margin: 0; padding: 14px 10px; text-align: center; color: var(--muted); font-size: 13px; border: 1px dashed var(--border); border-radius: 5px; }
+.saved-file-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 5px; background: #f8fafb; }
+.saved-file-info { min-width: 0; flex: 1; }
+.saved-file-name { font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-file-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.saved-file-actions { display: flex; gap: 5px; flex: none; }
+.saved-file-actions .saved-file-delete:hover { background: #fbe9ea; border-color: #d9a1a6; color: #8b2028; }
+.files-footer { display: flex; justify-content: flex-end; gap: 7px; padding-top: 8px; border-top: 1px solid #e3e9ed; }

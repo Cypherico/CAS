@@ -119,6 +119,19 @@
   </main>
   <section id="menu-panel" class="screen-menu" aria-label="Calculator menu" hidden></section>
   <input type="file" id="open-file" accept=".studycas,application/json" hidden>
+  <dialog id="files-dialog" aria-labelledby="files-title">
+    <header><h2 id="files-title">Saved Files</h2><button type="button" id="files-close" aria-label="Close saved files">×</button></header>
+    <form id="files-save-form" class="files-save-form">
+      <input id="files-name-input" name="filename" type="text" maxlength="80" placeholder="Enter document name…" aria-label="Document name" autocomplete="off" spellcheck="false" required>
+      <button type="submit">Save</button>
+    </form>
+    <output id="files-status" role="status"></output>
+    <div id="saved-files-list" class="saved-files-list" aria-label="Saved browser files"></div>
+    <div class="files-footer">
+      <button type="button" id="files-import">Import .studycas…</button>
+      <button type="button" id="files-export">Export .studycas</button>
+    </div>
+  </dialog>
   <dialog id="catalog-dialog">
     <form method="dialog">
       <header><h2>Catalog</h2><button value="close" aria-label="Close catalog">×</button></header>
