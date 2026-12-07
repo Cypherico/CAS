@@ -125,6 +125,7 @@
     "linsolve",
     "ln",
     "log",
+    "lu",
     "max",
     "mean",
     "median",
@@ -166,6 +167,7 @@
     "propfrac",
     "p►rx",
     "p►ry",
+    "qr",
     "rand",
     "randbin",
     "randint",
@@ -230,12 +232,19 @@
   "registryNamesWithoutDirectHeadingMatch": [
     "chi2cdf",
     "chi2pdf",
+    "grad",
+    "hessian",
+    "ilaplace",
     "invchi2",
+    "jacobian",
+    "laplace",
     "limit",
     "listtomat",
     "mattolist",
+    "rank",
     "sigmaint",
-    "sigmaprn"
+    "sigmaprn",
+    "svd"
   ],
   "documentedFunctionsWithoutMatchingRegistryName": [
     "χ²Cdf",
