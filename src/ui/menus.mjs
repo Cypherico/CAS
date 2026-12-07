@@ -204,7 +204,7 @@ export const insertMenu = [
   action('Data & Statistics', 'addData', '5'),
   action('Notes', 'addNotes', '6'),
   unavailable('Vernier DataQuest', '7'),
-  unavailable('Widget', '8'),
+  action('Widget', 'addWidget', '8'),
   unavailable('Program Editor', '9'),
   action('Python', 'addPython', 'A'),
   action('Problem', 'addProblem'),
@@ -331,4 +331,20 @@ export const geometryMenu = [
   group('View', [
     action('Toggle Axes & Grid', 'geometry:toggle-axes', '1'),
   ], '5'),
+];
+
+export const widgetMenu = [
+  group('Select Widget', [
+    action('Quadratic Explorer', 'widget:kind:quadratic', '1'),
+    action('Unit Circle', 'widget:kind:unit-circle', '2'),
+    action('Normal Distribution', 'widget:kind:normal', '3'),
+    action('TVM Finance Solver', 'widget:kind:tvm', '4'),
+  ], '1'),
+  group('Custom Widgets', [
+    action('Save Current Page as Widget', 'widget:save-custom', '1'),
+    action('Refresh Saved Widgets', 'widget:refresh', '2'),
+  ], '2'),
+  group('Actions', [
+    action('Reset Widget', 'widget:reset', '1'),
+  ], '3'),
 ];

@@ -91,6 +91,26 @@
             <svg class="geometry-canvas" aria-label="Geometry canvas" role="img" tabindex="0"></svg>
             <output role="status"></output>
           </section>
+          <section id="widget-page" aria-label="Widget" hidden>
+            <div class="widget-tools">
+              <button type="button" data-widget-kind="quadratic" aria-pressed="true">Quadratic</button>
+              <button type="button" data-widget-kind="unit-circle">Unit Circle</button>
+              <button type="button" data-widget-kind="normal">Normal Dist</button>
+              <button type="button" data-widget-kind="tvm">TVM Solver</button>
+            </div>
+            <div class="widget-scroll">
+              <div class="widget-body"></div>
+              <div class="widget-saved">
+                <h4>Saved Custom Widgets (Local Storage)</h4>
+                <div class="widget-save-row">
+                  <input type="text" class="widget-save-name" placeholder="Widget name…" maxlength="60" aria-label="Widget name">
+                  <button type="button" data-widget-action="save-custom">Save Page as Widget</button>
+                </div>
+                <ul class="widget-saved-list"></ul>
+              </div>
+            </div>
+            <output role="status"></output>
+          </section>
           <section id="sheet-page" aria-label="Lists &amp; Spreadsheet" hidden></section>
           <section id="data-page" aria-label="Data &amp; Statistics" hidden></section>
           <section id="graph-page" aria-label="Graphs" hidden>

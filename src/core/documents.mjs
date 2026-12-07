@@ -9,6 +9,7 @@ export const initialSettings = {
 export const storageKey = 'study-cas-document-v1';
 export const emptyNotes = () => ({ blocks: [{ kind: 'text', text: '', style: 'body' }] });
 export const emptyGeometry = () => ({ objects: [], axes: true, grid: true, measurements: [] });
+export const emptyWidget = () => ({ kind: 'quadratic', params: { a: 1, b: -2, c: -3 } });
 export const emptyPage = () => ({ history: [], ans: null });
 export const emptyProblem = () => ({ variables: {}, locks: [], pages: [emptyPage()] });
 export function newDocument() {
@@ -156,6 +157,17 @@ function validGeometry(geometry) {
   return true;
 }
 
+
+function validWidget(widget) {
+  if (!record(widget)) return false;
+  if (!['quadratic', 'unit-circle', 'normal', 'tvm'].includes(widget.kind)) return false;
+  if (!record(widget.params)) return false;
+  const entries = Object.entries(widget.params);
+  if (entries.length > 16) return false;
+  return entries.every(([k, v]) => typeof k === 'string' && k.length <= 32 &&
+    ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 128)));
+}
+
 function validateDocument(doc) {
   if (!record(doc) || doc.format !== 'study-cas' || doc.version !== 1 || !record(doc.settings)) fail();
   const { mode, angle, complex, digits, graphDecimals, expFormat, vectorFormat, base, unitSystem } = doc.settings;
@@ -177,12 +189,13 @@ function validateDocument(doc) {
     }
     for (const page of problem.pages) {
       if (!record(page) || !Array.isArray(page.history) || page.history.length > 200) fail();
-      if ([page.graph, page.sheet, page.data, page.python, page.notes, page.geometry].filter(value => value !== undefined).length > 1 ||
+      if ([page.graph, page.sheet, page.data, page.python, page.notes, page.geometry, page.widget].filter(value => value !== undefined).length > 1 ||
           (page.sheet !== undefined && !validSheet(page.sheet)) ||
           (page.python !== undefined && (!record(page.python) || typeof page.python.source !== 'string' ||
             page.python.source.length > 16000)) ||
           (page.notes !== undefined && !validNotes(page.notes)) ||
           (page.geometry !== undefined && !validGeometry(page.geometry)) ||
+          (page.widget !== undefined && !validWidget(page.widget)) ||
           (page.data !== undefined && !validData(page.data))) fail();
       if (page.graph?.scatter !== undefined && (!record(page.graph.scatter) ||
           !['x', 'y'].every(key => typeof page.graph.scatter[key] === 'string' && page.graph.scatter[key].length <= 2048))) fail();
