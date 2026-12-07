@@ -197,8 +197,17 @@ export const graphMenu = graph => [
 ];
 
 export const insertMenu = [
-  action('Calculator', 'addPage', 'A'), action('Graphs', 'addGraph', 'B'),
-  action('Lists & Spreadsheet', 'addSheet'), action('Data & Statistics', 'addData'), action('Python', 'addPython'), action('Problem', 'addProblem'),
+  action('Calculator', 'addPage', '1'),
+  action('Graphs', 'addGraph', '2'),
+  unavailable('Geometry', '3'),
+  action('Lists & Spreadsheet', 'addSheet', '4'),
+  action('Data & Statistics', 'addData', '5'),
+  unavailable('Notes', '6'),
+  unavailable('Vernier DataQuest', '7'),
+  unavailable('Widget', '8'),
+  unavailable('Program Editor', '9'),
+  action('Python', 'addPython', 'A'),
+  action('Problem', 'addProblem'),
 ];
 
 export const documentMenu = [

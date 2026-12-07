@@ -179,7 +179,7 @@ try {
   await result('5').waitFor();
   await keypad('file');
   await select('Insert');
-  await select('A Calculator');
+  await select('1 Calculator');
   await entry.fill('a+2');
   await entry.press('Enter');
   await result('7').waitFor();
@@ -832,7 +832,7 @@ try {
   await entry.press('Enter');
   await page.getByRole('button', { name: 'Recall expression DelVar a', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Insert page' }).click();
-  await select('B Graphs');
+  await select('2 Graphs');
   const f1 = page.getByRole('textbox', { name: 'f1(x)', exact: true });
   const f2 = page.getByRole('textbox', { name: 'f2(x)', exact: true });
   const prev = page.getByRole('button', { name: 'Previous function' });
@@ -1317,8 +1317,8 @@ try {
     assert.equal(await close.evaluate(button => getComputedStyle(button).opacity), '1');
     await close.click();
   }
-  await addClosablePage('Python');
-  await addClosablePage('B Graphs');
+  await addClosablePage('A Python');
+  await addClosablePage('2 Graphs');
   const closeGraph = closePages.getByRole('textbox', { name: 'f1(x)', exact: true });
   await closeGraph.fill('d*x+1');
   await closeTab('1.2 Python');
@@ -1345,7 +1345,7 @@ try {
     await input.fill(text);
     await input.press('Enter');
   }
-  await addDataPage('Lists & Spreadsheet');
+  await addDataPage('4 Lists & Spreadsheet');
   assert.equal(await dataPage.locator('#sheet-page').getByRole('button', { name: /Quick Graph|More Rows/ }).count(), 0);
   const rowsBeforeScroll = await dataPage.locator('.sheet-scroll tbody tr').count();
   await dataPage.locator('.sheet-scroll').evaluate(node => { node.scrollTop = node.scrollHeight; });
@@ -1451,7 +1451,7 @@ try {
   await dataPage.getByLabel('Number of bins', { exact: true }).fill('4');
   await dataPage.getByRole('dialog', { name: 'Bin Settings' }).getByRole('button', { name: 'OK' }).click();
   assert.equal(await dataPage.locator('#data-page svg rect').count(), 4);
-  await addDataPage('B Graphs');
+  await addDataPage('2 Graphs');
   await dataPage.getByLabel('Scatter X').selectOption('time');
   await dataPage.getByLabel('Scatter Y').selectOption('distance');
   assert.equal(await dataPage.locator('[data-scatter-point]').count(), 3);
@@ -1523,7 +1523,7 @@ try {
   await tDialog.locator('button[type="submit"]').click();
   await dataPage.locator('#entry').press('Enter');
   await dataPage.getByRole('button', { name: 'Recall result 0.5', exact: true }).waitFor();
-  await addDataPage('Python');
+  await addDataPage('A Python');
   const pythonEditor = dataPage.getByRole('textbox', { name: 'Python program' });
   await pythonEditor.fill('for i in range(3):');
   await pythonEditor.press('Enter');
