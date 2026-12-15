@@ -107,6 +107,11 @@ export function createGeometryWorkspace(root, { update }) {
       triangle: 'Click three vertices to create a triangle.',
       'measure-length': 'Click two points to measure distance.',
       'measure-angle': 'Click three points (A, vertex B, C) to measure angle.',
+      'measure-area': 'Click three vertices (A, B, C) to measure area and perimeter.',
+      midpoint: 'Click two points to construct their midpoint.',
+      'perp-bisector': 'Click two points to construct their perpendicular bisector.',
+      'perp-line': 'Click two line points, then a point for the perpendicular line.',
+      'parallel-line': 'Click two line points, then a point for the parallel line.',
       delete: 'Click a point or shape to delete it.',
     };
     statusEl.textContent = hints[tool] ?? '';
@@ -136,6 +141,13 @@ export function createGeometryWorkspace(root, { update }) {
       const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (n1 * n2)));
       const deg = (Math.acos(cos) * 180) / Math.PI;
       return `∠${a.label}${b.label}${c.label} = ${deg.toFixed(1)}°`;
+    }
+    if (m.kind === 'area') {
+      const a = pointById(m.a), b = pointById(m.b), c = pointById(m.c);
+      if (!a || !b || !c) return null;
+      const area = Math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2;
+      const perim = Math.hypot(b.x - a.x, b.y - a.y) + Math.hypot(c.x - b.x, c.y - b.y) + Math.hypot(a.x - c.x, a.y - c.y);
+      return `△${a.label}${b.label}${c.label}: Area=${area.toFixed(2)}, P=${perim.toFixed(2)}`;
     }
     return null;
   }
@@ -329,6 +341,14 @@ export function createGeometryWorkspace(root, { update }) {
         commit({ ...current, measurements });
         return;
       }
+    } else if (activeTool === 'measure-area' && pendingPoints.length === 3) {
+      const [a, b, c] = pendingPoints;
+      pendingPoints = [];
+      if (new Set([a, b, c]).size === 3) {
+        const measurements = [...(current.measurements || []), { kind: 'area', a, b, c }];
+        commit({ ...current, measurements });
+        return;
+      }
     } else if (activeTool === 'measure-angle' && pendingPoints.length === 3) {
       const [a, b, c] = pendingPoints;
       pendingPoints = [];
@@ -340,7 +360,7 @@ export function createGeometryWorkspace(root, { update }) {
     } else if (activeTool === 'midpoint' && pendingPoints.length === 2) {
       const [a, b] = pendingPoints;
       pendingPoints = [];
-      const pa = pointById(current.objects, a), pb = pointById(current.objects, b);
+      const pa = pointById(a, current.objects), pb = pointById(b, current.objects);
       if (pa && pb && a !== b) {
         const m = { id: nextId('p', current.objects), kind: 'point', x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2, label: nextPointLabel(current.objects) };
         commit({ ...current, objects: [...current.objects, m] });
@@ -349,7 +369,7 @@ export function createGeometryWorkspace(root, { update }) {
     } else if (activeTool === 'perp-bisector' && pendingPoints.length === 2) {
       const [a, b] = pendingPoints;
       pendingPoints = [];
-      const pa = pointById(current.objects, a), pb = pointById(current.objects, b);
+      const pa = pointById(a, current.objects), pb = pointById(b, current.objects);
       if (pa && pb && a !== b) {
         const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2;
         const dx = pb.x - pa.x, dy = pb.y - pa.y;
@@ -366,7 +386,7 @@ export function createGeometryWorkspace(root, { update }) {
     } else if ((activeTool === 'perp-line' || activeTool === 'parallel-line') && pendingPoints.length === 3) {
       const [a, b, c] = pendingPoints;
       pendingPoints = [];
-      const pa = pointById(current.objects, a), pb = pointById(current.objects, b), pc = pointById(current.objects, c);
+      const pa = pointById(a, current.objects), pb = pointById(b, current.objects), pc = pointById(c, current.objects);
       if (pa && pb && pc && a !== b) {
         const dx = pb.x - pa.x, dy = pb.y - pa.y;
         const nx = activeTool === 'perp-line' ? -dy : dx;
