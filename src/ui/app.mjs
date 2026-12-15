@@ -16,7 +16,7 @@ import { decodeDocument, decodeRecovery, encodeDocument, encodeRecovery, newDocu
 import { deleteSavedFile, listSavedFiles, loadSavedFile, renameSavedFile, saveSavedFile } from '../core/file-library.mjs';
 import { format } from '../core/values.mjs';
 import { deriveSteps } from '../core/steps.mjs';
-import { exportCalculatorMarkdown, exportNotesMarkdown, serializeSvgElement } from '../core/export-views.mjs';
+import { exportCalculatorLatex, exportCalculatorMarkdown, exportNotesLatex, exportNotesMarkdown, serializeSvgElement } from '../core/export-views.mjs';
 import { mathDisplay } from './math-display.mjs';
 import { calculatorMenu, documentMenu, insertMenu, trigMenu, inequalityMenu, templateMenu, symbolMenu, graphMenu, graphAnalysis, distributionFields, sheetMenu, notesMenu, geometryMenu, widgetMenu, programMenu } from './menus.mjs';
 
@@ -1770,6 +1770,14 @@ function named(action) {
       if (!md) { setState({ ...state, error: 'No Notes or Calculator content to export.' }); return; }
       triggerDownload('cas-export.md', md, 'text/markdown');
       setState({ ...state, notice: 'Exported cas-export.md.' });
+      return;
+    }
+    case 'export-latex': {
+      const pane = activePaneOf(pageOf(state));
+      const tex = pane.notes ? exportNotesLatex(pane.notes) : exportCalculatorLatex(pane.history, state.document.settings.digits);
+      if (!tex) { setState({ ...state, error: 'No Notes or Calculator content to export.' }); return; }
+      triggerDownload('cas-export.tex', tex, 'application/x-tex');
+      setState({ ...state, notice: 'Exported cas-export.tex.' });
       return;
     }
     case 'new':
