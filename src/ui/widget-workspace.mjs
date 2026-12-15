@@ -9,6 +9,7 @@ export const WIDGET_DEFAULTS = {
   'unit-circle': { angle: 45 },
   normal: { mean: 0, sd: 1, low: -1, high: 1 },
   tvm: { n: 60, i: 6, pv: 20000, pmt: -386.66, fv: 0, ppy: 12, cpy: 12, pmtAt: 0 },
+  matrix: { size: 2, a: [[2, 1, 0], [1, 3, 0], [0, 0, 1]], b: [5, 10, 0] },
 };
 
 function erf(x) {
@@ -347,6 +348,70 @@ export function createWidgetWorkspace(root, { update, insertPage, getCurrentProb
     }
   }
 
+
+  function renderMatrix(params) {
+    const p = { ...WIDGET_DEFAULTS.matrix, ...params };
+    const n = p.size === 3 ? 3 : 2;
+    const A = Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => Number(p.a?.[r]?.[c] ?? (r === c ? 1 : 0))));
+    const b = Array.from({ length: n }, (_, r) => Number(p.b?.[r] ?? 0));
+    const matLit = '[' + A.map(r => r.join(',')).join(';') + ']';
+    const bLit = '[' + b.map(v => String(v)).join(';') + ']';
+    const detVal = evaluateExpr(`det(${matLit})`) ?? '—';
+    const traceVal = evaluateExpr(`trace(${matLit})`) ?? '—';
+    const solVal = evaluateExpr(`linSolve(${matLit}, ${bLit})`) ?? evaluateExpr(`rref(${matLit})`) ?? '—';
+
+    const rowsHtml = Array.from({ length: n }, (_, r) => {
+      const cells = Array.from({ length: n }, (_, c) =>
+        `<input type="number" step="any" data-mat-a="${r},${c}" value="${A[r][c]}" aria-label="A[${r+1},${c+1}]">`
+      ).join('');
+      return `<div class="widget-matrix-row">${cells}<span class="widget-matrix-eq">|</span><input type="number" step="any" data-mat-b="${r}" value="${b[r]}" aria-label="b[${r+1}]"></div>`;
+    }).join('');
+
+    bodyEl.innerHTML = `
+      <div class="widget-tvm">
+        <div class="widget-controls">
+          <label>Size
+            <select data-mat-size aria-label="Matrix size">
+              <option value="2"${n === 2 ? ' selected' : ''}>2 × 2</option>
+              <option value="3"${n === 3 ? ' selected' : ''}>3 × 3</option>
+            </select>
+          </label>
+        </div>
+        <div class="widget-matrix-grid">${rowsHtml}</div>
+        <div class="widget-stats">
+          <span>det(A) = ${detVal}</span>
+          <span>trace(A) = ${traceVal}</span>
+          <span>x = ${solVal}</span>
+        </div>
+      </div>`;
+
+    const commitMat = (nextSize, nextA, nextB) => {
+      const baseA = WIDGET_DEFAULTS.matrix.a.map((row, r) => row.map((v, c) => nextA?.[r]?.[c] ?? p.a?.[r]?.[c] ?? v));
+      const baseB = WIDGET_DEFAULTS.matrix.b.map((v, r) => nextB?.[r] ?? p.b?.[r] ?? v);
+      commit({ ...current, params: { size: nextSize, a: baseA, b: baseB } });
+    };
+    bodyEl.querySelector('[data-mat-size]')?.addEventListener('change', e => {
+      commitMat(Number(e.target.value), A, b);
+    });
+    for (const inp of bodyEl.querySelectorAll('[data-mat-a]')) {
+      inp.addEventListener('change', () => {
+        const [r, c] = inp.dataset.matA.split(',').map(Number);
+        const nextA = A.map(row => [...row]);
+        nextA[r][c] = Number(inp.value) || 0;
+        commitMat(n, nextA, b);
+      });
+    }
+    for (const inp of bodyEl.querySelectorAll('[data-mat-b]')) {
+      inp.addEventListener('change', () => {
+        const r = Number(inp.dataset.matB);
+        const nextB = [...b];
+        nextB[r] = Number(inp.value) || 0;
+        commitMat(n, A, nextB);
+      });
+    }
+    setStatus(`det(A) = ${detVal} · trace(A) = ${traceVal} · x = ${solVal}`);
+  }
+
   function renderSavedList() {
     if (!savedListEl) return;
     if (!savedWidgets.length) {
@@ -420,6 +485,7 @@ export function createWidgetWorkspace(root, { update, insertPage, getCurrentProb
       else if (current.kind === 'unit-circle') renderUnitCircle(current.params);
       else if (current.kind === 'normal') renderNormal(current.params);
       else if (current.kind === 'tvm') renderTvm(current.params);
+      else if (current.kind === 'matrix') renderMatrix(current.params);
       renderSavedList();
     },
     action(name) {

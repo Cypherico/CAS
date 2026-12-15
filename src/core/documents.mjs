@@ -161,7 +161,7 @@ function validGeometry(geometry) {
 
 function validWidget(widget) {
   if (!record(widget)) return false;
-  if (!['quadratic', 'unit-circle', 'normal', 'tvm'].includes(widget.kind)) return false;
+  if (!['quadratic', 'unit-circle', 'normal', 'tvm', 'matrix'].includes(widget.kind)) return false;
   if (!record(widget.params)) return false;
   const entries = Object.entries(widget.params);
   if (entries.length > 16) return false;
