@@ -217,6 +217,8 @@ const dataMenu = () => {
           { label: 'Logarithmic (a+b·ln x)', action: 'plot-regression:logarithmic' },
           { label: 'Power (a·x^b)', action: 'plot-regression:power' },
           { label: 'Sinusoidal (a·sin(bx+c)+d)', action: 'plot-regression:sinusoidal' },
+          { label: 'Median-Median Line', action: 'plot-regression:medmed' },
+          { label: '3-Point Moving Average', action: 'plot-regression:moving' },
         ] },
       ],
     }] : []),

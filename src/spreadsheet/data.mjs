@@ -69,7 +69,7 @@ export function validData(data) {
   if (!Number.isInteger(data.bins) || data.bins < 1 || data.bins > 40) return false;
   if (!['count', 'percent', 'density'].includes(data.scale)) return false;
   if (typeof data.fit !== 'boolean' || typeof data.density !== 'boolean') return false;
-  if (data.regression !== undefined && !['none', 'linear', 'quadratic', 'cubic', 'exponential', 'logarithmic', 'power', 'sinusoidal'].includes(data.regression)) return false;
+  if (data.regression !== undefined && !['none', 'linear', 'quadratic', 'cubic', 'exponential', 'logarithmic', 'power', 'sinusoidal', 'medmed', 'moving'].includes(data.regression)) return false;
   if (data.binWidth !== undefined && data.binWidth !== null &&
     (typeof data.binWidth !== 'number' || !Number.isFinite(data.binWidth) || data.binWidth <= 0)) return false;
   if (data.binAlign !== undefined && data.binAlign !== null &&
@@ -266,6 +266,46 @@ export function fitRegressionOverlay(kind, points) {
     const a = num(out['stat.a']), b = num(out['stat.b']), r2 = num(out['stat.r2']);
     if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
     return { kind, fn: x => x > 0 ? a * (x ** b) : NaN, r2, label: `y = ${fmt(a)}·x^${fmt(b)}` };
+  }
+  if (kind === 'medmed' && points.length >= 3) {
+    const sorted = [...points].sort((a, b) => a.x - b.x);
+    const n = sorted.length;
+    const q = Math.floor(n / 3), r = n % 3;
+    const n1 = q + (r === 2 ? 1 : 0);
+    const n2 = q + (r === 1 ? 1 : 0);
+    const g1 = sorted.slice(0, n1);
+    const g2 = sorted.slice(n1, n1 + n2);
+    const g3 = sorted.slice(n1 + n2);
+    const med = arr => median([...arr].sort((a, b) => a - b));
+    const x1 = med(g1.map(p => p.x)), y1 = med(g1.map(p => p.y));
+    const x2 = med(g2.map(p => p.x)), y2 = med(g2.map(p => p.y));
+    const x3 = med(g3.map(p => p.x)), y3 = med(g3.map(p => p.y));
+    if (x3 === x1) return null;
+    const m = (y3 - y1) / (x3 - x1);
+    const b = ((y1 + y2 + y3) - m * (x1 + x2 + x3)) / 3;
+    return { kind, fn: x => m * x + b, r2: NaN, label: `Med-Med: y = ${fmt(m)}x + ${fmt(b)}` };
+  }
+  if (kind === 'moving' && points.length >= 3) {
+    const sorted = [...points].sort((a, b) => a.x - b.x);
+    const smoothed = sorted.map((p, i) => {
+      const lo = Math.max(0, i - 1), hi = Math.min(sorted.length - 1, i + 1);
+      let sum = 0;
+      for (let k = lo; k <= hi; k++) sum += sorted[k].y;
+      return { x: p.x, y: sum / (hi - lo + 1) };
+    });
+    const fn = x => {
+      if (x <= smoothed[0].x) return smoothed[0].y;
+      if (x >= smoothed[smoothed.length - 1].x) return smoothed[smoothed.length - 1].y;
+      for (let i = 0; i < smoothed.length - 1; i++) {
+        const a = smoothed[i], b = smoothed[i + 1];
+        if (x >= a.x && x <= b.x) {
+          if (b.x === a.x) return (a.y + b.y) / 2;
+          return a.y + ((x - a.x) / (b.x - a.x)) * (b.y - a.y);
+        }
+      }
+      return NaN;
+    };
+    return { kind, fn, r2: NaN, label: '3-Point Moving Average' };
   }
   if (kind === 'sinusoidal' && points.length >= 4) {
     const out = nonlinearRegression('sinreg', [xs, ys]);
