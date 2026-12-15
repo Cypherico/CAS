@@ -5,12 +5,14 @@ export function createGeometryWorkspace(root, { update }) {
   const statusEl = root.querySelector('[role="status"]');
   const toolButtons = [...root.querySelectorAll('[data-geom-tool]')];
   const axesBtn = root.querySelector('[data-geom="toggle-axes"]');
+  const snapBtn = root.querySelector('[data-geom="toggle-snap"]');
 
   let current = { objects: [], axes: true, grid: true, measurements: [] };
   let activeTool = 'point';
   let pendingPoints = [];
   let dragPointId = null;
   let pointerWorld = null;
+  let snapToGrid = false;
   const view = { xMin: -10, xMax: 10, yMin: -6.5, yMax: 6.5 };
 
   function svgPoint(event) {
@@ -18,9 +20,10 @@ export function createGeometryWorkspace(root, { update }) {
     if (!rect.width || !rect.height) return { x: 0, y: 0 };
     const nx = (event.clientX - rect.left) / rect.width;
     const ny = (event.clientY - rect.top) / rect.height;
+    const step = snapToGrid ? 2 : 20;
     return {
-      x: Math.round((view.xMin + nx * (view.xMax - view.xMin)) * 20) / 20,
-      y: Math.round((view.yMax - ny * (view.yMax - view.yMin)) * 20) / 20,
+      x: Math.round((view.xMin + nx * (view.xMax - view.xMin)) * step) / step,
+      y: Math.round((view.yMax - ny * (view.yMax - view.yMin)) * step) / step,
     };
   }
 
@@ -429,6 +432,10 @@ export function createGeometryWorkspace(root, { update }) {
   function action(name) {
     if (name === 'toggle-axes') {
       commit({ ...current, axes: !current.axes, grid: !current.axes });
+    } else if (name === 'toggle-snap') {
+      snapToGrid = !snapToGrid;
+      if (snapBtn) snapBtn.setAttribute('aria-pressed', String(snapToGrid));
+      statusEl.textContent = snapToGrid ? 'Snap to 0.5 grid enabled.' : 'Snap to grid disabled.';
     } else if (name === 'clear') {
       pendingPoints = [];
       commit({ ...current, objects: [], measurements: [] });

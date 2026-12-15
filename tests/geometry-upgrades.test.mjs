@@ -11,3 +11,10 @@ test('geometry toolbar and workspace wire midpoint, bisector, perp, parallel, an
   assert.ok(!gw.includes('pointById(current.objects,'), 'pointById should not be called with objects first');
   assert.ok(gw.includes("m.kind === 'area'"));
 });
+
+test('geometry toolbar includes Snap-to-Grid toggle', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.ok(html.includes('data-geom="toggle-snap"'));
+  const gw = fs.readFileSync('src/ui/geometry-workspace.mjs', 'utf8');
+  assert.ok(gw.includes("name === 'toggle-snap'"));
+});
