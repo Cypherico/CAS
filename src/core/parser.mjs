@@ -277,7 +277,31 @@ function tokenize(source) {
   return tokens;
 }
 
+const parseCache = new Map();
+const PARSE_CACHE_LIMIT = 512;
+
+export function clearParseCache() {
+  parseCache.clear();
+}
+
 export function parse(source) {
+  if (typeof source === 'string' && parseCache.has(source)) {
+    const cached = parseCache.get(source);
+    parseCache.delete(source);
+    parseCache.set(source, cached);
+    return cached;
+  }
+  const parsed = parseUncached(source);
+  if (typeof source === 'string') {
+    if (parseCache.size >= PARSE_CACHE_LIMIT) {
+      parseCache.delete(parseCache.keys().next().value);
+    }
+    parseCache.set(source, parsed);
+  }
+  return parsed;
+}
+
+function parseUncached(source) {
   if (source.length > 2048) throw new RangeError('Entry exceeds 2048 characters.');
   const tokens = tokenize(source);
   if (tokens.length > 1024) throw new RangeError('Entry exceeds 1024 tokens.');

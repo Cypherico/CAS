@@ -20,7 +20,39 @@ function vector(items, render, opening, closing) {
   }
   return node('mrow', ...nodes, operator(closing));
 }
+const displayCache = new Map();
+const DISPLAY_CACHE_LIMIT = 256;
+
+export function clearMathDisplayCache() {
+  displayCache.clear();
+}
+
 export function mathDisplay(value, digits, settings = null, variables) {
+  let cacheKey = null;
+  try {
+    const bound = variables ? Object.keys(variables).sort() : [];
+    cacheKey = JSON.stringify([value, digits, settings?.base ?? '', settings?.angle ?? '', settings?.format ?? '', bound]);
+    if (displayCache.has(cacheKey)) {
+      const hit = displayCache.get(cacheKey);
+      displayCache.delete(cacheKey);
+      displayCache.set(cacheKey, hit);
+      return hit.cloneNode(true);
+    }
+  } catch {
+    cacheKey = null;
+  }
+  const built = buildMathDisplay(value, digits, settings, variables);
+  if (cacheKey !== null) {
+    if (displayCache.size >= DISPLAY_CACHE_LIMIT) {
+      displayCache.delete(displayCache.keys().next().value);
+    }
+    displayCache.set(cacheKey, built);
+    return built.cloneNode(true);
+  }
+  return built;
+}
+
+function buildMathDisplay(value, digits, settings = null, variables) {
   const scalar = text => text.startsWith('-')
     ? node('mrow', operator('-'), node('mn', text.slice(1))) : node('mn', text);
 
