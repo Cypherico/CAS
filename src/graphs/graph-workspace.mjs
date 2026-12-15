@@ -222,7 +222,7 @@ export function createGraphWorkspace(host, onChange) {
       height = frame.height;
     }
     plot.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
-    plot.replaceChildren();
+    const stage = document.createDocumentFragment();
     if (data.mode3d) {
       const g3 = data.graph3d ?? emptyGraph3d();
       const w3 = g3.window, v3 = g3.view;
@@ -235,7 +235,7 @@ export function createGraphWorkspace(host, onChange) {
       const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
       if (!data.axesHidden) {
         for (const [a, b] of edges) {
-          plot.append(svg('line', {
+          stage.append(svg('line', {
             x1: boxCorners[a].sx, y1: boxCorners[a].sy,
             x2: boxCorners[b].sx, y2: boxCorners[b].sy,
             stroke: '#b9c4cd', 'stroke-width': 1,
@@ -247,10 +247,10 @@ export function createGraphWorkspace(host, onChange) {
           ['z', projectPoint3d(0, 0, w3.zMax, w3, v3, width, height), projectPoint3d(0, 0, w3.zMin, w3, v3, width, height)],
         ];
         for (const [name, pMax, pMin] of axPts) {
-          plot.append(svg('line', { x1: pMin.sx, y1: pMin.sy, x2: pMax.sx, y2: pMax.sy, stroke: '#546773', 'stroke-width': 1.2 }));
+          stage.append(svg('line', { x1: pMin.sx, y1: pMin.sy, x2: pMax.sx, y2: pMax.sy, stroke: '#546773', 'stroke-width': 1.2 }));
           const lbl = svg('text', { x: pMax.sx + 6, y: pMax.sy + 4, class: 'plot-label plot-axis-name' });
           lbl.textContent = name;
-          plot.append(lbl);
+          stage.append(lbl);
         }
       }
       g3.expressions.forEach((expr, idx) => {
@@ -258,7 +258,7 @@ export function createGraphWorkspace(host, onChange) {
         const rows = sampleSurface3d(expr, w3, v3.grid, variables, settings);
         const faces = buildMeshFaces3d(rows, w3, v3, width, height, idx * 90);
         for (const face of faces) {
-          plot.append(svg('polygon', {
+          stage.append(svg('polygon', {
             points: face.points,
             fill: face.fill,
             stroke: face.stroke ?? '#24344044',
@@ -266,31 +266,32 @@ export function createGraphWorkspace(host, onChange) {
           }));
         }
       });
+      plot.replaceChildren(stage);
       return;
     }
     const { x, y } = scale();
     const { xMin, xMax, yMin, yMax } = data.window;
     const axisY = Math.min(height, Math.max(0, y(0)));
     const axisX = Math.min(width, Math.max(0, x(0)));
-    const line = (x1, y1, x2, y2) => plot.append(svg('line', { x1, y1, x2, y2, class: 'plot-axis' }));
+    const line = (x1, y1, x2, y2) => stage.append(svg('line', { x1, y1, x2, y2, class: 'plot-axis' }));
     const label = (x, y, value, anchor = 'start', axisName = false) => {
       const node = svg('text', { x, y, 'text-anchor': anchor, class: axisName ? 'plot-label plot-axis-name' : 'plot-label' });
       node.textContent = value;
-      plot.append(node);
+      stage.append(node);
     };
     if (data.grid && data.grid !== 'none') {
       const xs = ticks(xMin, xMax), ys = ticks(yMin, yMax);
       if (data.grid === 'lined') {
-        for (const tick of xs) plot.append(svg('line', { x1: x(tick), x2: x(tick), y1: 0, y2: height, class: 'plot-grid-line' }));
-        for (const tick of ys) plot.append(svg('line', { x1: 0, x2: width, y1: y(tick), y2: y(tick), class: 'plot-grid-line' }));
+        for (const tick of xs) stage.append(svg('line', { x1: x(tick), x2: x(tick), y1: 0, y2: height, class: 'plot-grid-line' }));
+        for (const tick of ys) stage.append(svg('line', { x1: 0, x2: width, y1: y(tick), y2: y(tick), class: 'plot-grid-line' }));
       } else {
-        for (const xt of xs) for (const yt of ys) plot.append(svg('circle', { cx: x(xt), cy: y(yt), r: 1, class: 'plot-grid-dot' }));
+        for (const xt of xs) for (const yt of ys) stage.append(svg('circle', { cx: x(xt), cy: y(yt), r: 1, class: 'plot-grid-dot' }));
       }
     }
     if (!data.axesHidden) {
       line(0, axisY, width - 5, axisY);
       line(axisX, height, axisX, 5);
-      plot.append(svg('path', { d: `M${width - 5},${axisY} l-7,-3 v6 Z M${axisX},5 l-3,7 h6 Z`, class: 'plot-axis-tip' }));
+      stage.append(svg('path', { d: `M${width - 5},${axisY} l-7,-3 v6 Z M${axisX},5 l-3,7 h6 Z`, class: 'plot-axis-tip' }));
       const tickDensity = pixels => Math.min(30, Math.max(8, Math.round(pixels / 25)));
       for (const tick of ticks(xMin, xMax, tickDensity(width))) {
         const px = x(tick);
@@ -335,7 +336,7 @@ export function createGraphWorkspace(host, onChange) {
             path += (prevPt && !jump ? 'L' : 'M') + px.toFixed(1) + ' ' + py.toFixed(1);
             prevPt = pt;
           }
-          if (path) plot.append(svg('path', { d: path, stroke: colors[index], 'data-curve-index': index,
+          if (path) stage.append(svg('path', { d: path, stroke: colors[index], 'data-curve-index': index,
             class: 'plot-curve' + (hidden ? ' plot-curve-hidden' : '') }));
         } catch (error) {
           errors.push('f' + (index + 1) + ' · ' + error.message);
@@ -347,7 +348,7 @@ export function createGraphWorkspace(host, onChange) {
           const { cells, segments } = sampleInequalityRegion(entryItem.lhs, entryItem.rhs, entryItem.op, entryItem.scope, settings, data.window);
           for (const c of cells) {
             const x1 = x(c.x), x2 = x(c.x + c.w), y1 = y(c.y + c.h), y2 = y(c.y);
-            plot.append(svg('rect', {
+            stage.append(svg('rect', {
               x: Math.min(x1, x2).toFixed(1), y: Math.min(y1, y2).toFixed(1),
               width: Math.abs(x2 - x1).toFixed(1), height: Math.abs(y2 - y1).toFixed(1),
               fill: colors[index], 'fill-opacity': hidden ? 0 : 0.16,
@@ -356,7 +357,7 @@ export function createGraphWorkspace(host, onChange) {
           }
           const d = segments.map(([{ x: x1, y: y1 }, { x: x2, y: y2 }]) =>
             'M' + x(x1).toFixed(1) + ' ' + y(y1).toFixed(1) + 'L' + x(x2).toFixed(1) + ' ' + y(y2).toFixed(1)).join('');
-          if (d) plot.append(svg('path', {
+          if (d) stage.append(svg('path', {
             d, stroke: colors[index], 'data-curve-index': index,
             ...(entryItem.strict ? { 'stroke-dasharray': '6 4' } : {}),
             class: 'plot-curve' + (hidden ? ' plot-curve-hidden' : ''),
@@ -371,7 +372,7 @@ export function createGraphWorkspace(host, onChange) {
           const segments = sampleRelation(entryItem.lhs, entryItem.rhs, entryItem.scope, settings, data.window);
           const d = segments.map(({ x1, y1, x2, y2 }) =>
             'M' + x(x1).toFixed(1) + ' ' + y(y1).toFixed(1) + 'L' + x(x2).toFixed(1) + ' ' + y(y2).toFixed(1)).join('');
-          if (d) plot.append(svg('path', { d, stroke: colors[index], 'data-curve-index': index,
+          if (d) stage.append(svg('path', { d, stroke: colors[index], 'data-curve-index': index,
             class: 'plot-curve' + (hidden ? ' plot-curve-hidden' : '') }));
         } catch (error) {
           errors.push('f' + (index + 1) + ' · ' + error.message);
@@ -382,7 +383,7 @@ export function createGraphWorkspace(host, onChange) {
         try {
           const pts = sampleSequence(entryItem.expr, entryItem.scope, settings, data.window);
           for (const pt of pts) {
-            plot.append(svg('circle', { cx: x(pt.x).toFixed(1), cy: y(pt.y).toFixed(1), r: 3.2, fill: colors[index],
+            stage.append(svg('circle', { cx: x(pt.x).toFixed(1), cy: y(pt.y).toFixed(1), r: 3.2, fill: colors[index],
               'data-curve-index': index, class: hidden ? 'plot-curve-hidden' : '' }));
           }
         } catch (error) {
@@ -395,7 +396,7 @@ export function createGraphWorkspace(host, onChange) {
           const segments = sampleSlopeField(entryItem.expr, entryItem.scope, settings, data.window);
           const d = segments.map(({ x1, y1, x2, y2 }) =>
             'M' + x(x1).toFixed(1) + ' ' + y(y1).toFixed(1) + 'L' + x(x2).toFixed(1) + ' ' + y(y2).toFixed(1)).join('');
-          if (d) plot.append(svg('path', { d, stroke: colors[index], 'data-curve-index': index,
+          if (d) stage.append(svg('path', { d, stroke: colors[index], 'data-curve-index': index,
             class: 'plot-curve plot-slopefield' + (hidden ? ' plot-curve-hidden' : '') }));
           if (entryItem.initial) {
             const traj = sampleDiffEqTrajectory(entryItem.expr, entryItem.scope, settings, data.window, {
@@ -403,10 +404,10 @@ export function createGraphWorkspace(host, onChange) {
             });
             if (traj.points.length > 1) {
               const td = traj.points.map((pt, i) => (i ? 'L' : 'M') + x(pt.x).toFixed(1) + ' ' + y(pt.y).toFixed(1)).join('');
-              plot.append(svg('path', { d: td, stroke: colors[index], 'stroke-width': 2.2, fill: 'none',
+              stage.append(svg('path', { d: td, stroke: colors[index], 'stroke-width': 2.2, fill: 'none',
                 'data-curve-index': index, class: 'plot-curve' + (hidden ? ' plot-curve-hidden' : '') }));
             }
-            plot.append(svg('circle', { cx: x(traj.x0).toFixed(1), cy: y(traj.y0).toFixed(1), r: 4,
+            stage.append(svg('circle', { cx: x(traj.x0).toFixed(1), cy: y(traj.y0).toFixed(1), r: 4,
               fill: colors[index], stroke: '#fff', 'stroke-width': 1.5,
               'data-curve-index': index, class: hidden ? 'plot-curve-hidden' : '' }));
           }
@@ -451,13 +452,13 @@ export function createGraphWorkspace(host, onChange) {
           const region = shadeSegments.filter(points => points.length > 1).map(points =>
             'M' + points.map(pair => pair.join(' ')).join('L') +
             'L' + points.at(-1)[0] + ' ' + edge + 'L' + points[0][0] + ' ' + edge + 'Z').join('');
-          if (region) plot.append(svg('path', { d: region, fill: colors[index], class: 'plot-inequality-region' }));
+          if (region) stage.append(svg('path', { d: region, fill: colors[index], class: 'plot-inequality-region' }));
         }
-        plot.append(svg('path', { d: path, stroke: colors[index], 'data-curve-index': index,
+        stage.append(svg('path', { d: path, stroke: colors[index], 'data-curve-index': index,
           class: 'plot-curve' + (hidden ? ' plot-curve-hidden' : '') +
             (['<', '>'].includes(relation) ? ' plot-inequality-open' : '') }));
         for (const hole of graphHoles(fn, data.window)) {
-          plot.append(svg('circle', { cx: x(hole.x), cy: y(hole.y), r: 3.5, fill: 'var(--paper)',
+          stage.append(svg('circle', { cx: x(hole.x), cy: y(hole.y), r: 3.5, fill: 'var(--paper)',
             stroke: colors[index], 'stroke-width': 1.5, 'pointer-events': 'none', class: 'plot-hole',
             opacity: hidden ? 0.35 : 1 }));
         }
@@ -473,7 +474,7 @@ export function createGraphWorkspace(host, onChange) {
           const text = relation ? source : 'f_' + (index + 1) + '(x)' + (source.length <= 14 ? ' = ' + source : '');
           label.append(spatialExpression(text, -1, -1, displayVariables));
           curveLabel.append(label);
-          plot.append(curveLabel);
+          stage.append(curveLabel);
         }
         if (!relation && !hidden) curves.push({ index, fn, samples });
       } catch (error) {
@@ -486,7 +487,7 @@ export function createGraphWorkspace(host, onChange) {
       const label = svg('title', {});
       label.textContent = coordinate(point);
       marker.append(label);
-      plot.append(marker);
+      stage.append(marker);
     }
     if (!preserveStatus) status = '';
     output.textContent = errors.join(' ') || status || (outside.length
@@ -534,7 +535,7 @@ export function createGraphWorkspace(host, onChange) {
           gLayer.append(lbl);
         }
       }
-      plot.append(gLayer);
+      stage.append(gLayer);
     }
     if (conicOverlay) {
       const cLayer = svg('g', { class: 'plot-conic' });
@@ -547,8 +548,9 @@ export function createGraphWorkspace(host, onChange) {
       };
       addConicPt(conicOverlay.center || conicOverlay.vertex, conicOverlay.vertex ? 'V' : 'C', '#c0392b');
       (conicOverlay.foci || []).forEach((f, idx) => addConicPt(f, 'F' + (idx + 1), '#1b7a4b'));
-      plot.append(cLayer);
+      stage.append(cLayer);
     }
+    plot.replaceChildren(stage);
     drawMarker();
     drawTable();
   }
@@ -1797,12 +1799,19 @@ export function createGraphWorkspace(host, onChange) {
     if (drag?.id === event.pointerId && (drag.moved || Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 5)) {
       drag.moved = true;
       if (data.mode3d) {
-        const g3 = data.graph3d ?? emptyGraph3d();
         const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
         drag.x = event.clientX; drag.y = event.clientY;
-        const azimuth = (g3.view.azimuth - dx * 0.5 + 360) % 360;
-        const elevation = Math.max(-85, Math.min(85, g3.view.elevation + dy * 0.5));
-        update({ ...data, graph3d: { ...g3, view: { ...g3.view, azimuth, elevation } } });
+        drag.pendingDx = (drag.pendingDx ?? 0) + dx;
+        drag.pendingDy = (drag.pendingDy ?? 0) + dy;
+        cancelAnimationFrame(panFrame);
+        panFrame = requestAnimationFrame(() => {
+          if (!drag) return;
+          const g3 = data.graph3d ?? emptyGraph3d();
+          const azimuth = (g3.view.azimuth - drag.pendingDx * 0.5 + 360) % 360;
+          const elevation = Math.max(-85, Math.min(85, g3.view.elevation + drag.pendingDy * 0.5));
+          drag.pendingDx = 0; drag.pendingDy = 0;
+          update({ ...data, graph3d: { ...g3, view: { ...g3.view, azimuth, elevation } } });
+        });
         return;
       }
       plot.classList.add(drag.item ? 'moving-label' : 'panning');
