@@ -44,3 +44,11 @@ test('deriveSteps produces deterministic steps for solve and derivative', () => 
   assert.equal(steps.length, 3);
   assert.match(steps[2], /3\*x\^2/);
 });
+
+test('deSolve solves 2nd-order non-homogeneous ODEs via undetermined coefficients', () => {
+  assert.equal(format(evalCas("deSolve(y''+y=x,x,y)"), 6), 'y=c1*cos(x)+c2*sin(x)+x');
+  assert.equal(format(evalCas("deSolve(y''-2*y'+y=e^x,x,y)"), 6), 'y=e^x*(c1+c2*x)+(1/2)*x^2*e^x');
+  assert.equal(format(evalCas("deSolve(y''+y=sin(2*x),x,y)"), 6), 'y=c1*cos(x)+c2*sin(x)+(-1/3)*sin(2*x)');
+  assert.equal(format(evalCas("deSolve(y''+y=cos(x),x,y)"), 6), 'y=c1*cos(x)+c2*sin(x)+(1/2)*x*sin(x)');
+  assert.equal(format(evalCas("deSolve(y''+y=x and y(0)=0 and y'(0)=2,x,y)"), 6), 'y=sin(x)+x');
+});

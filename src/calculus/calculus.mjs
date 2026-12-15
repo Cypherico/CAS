@@ -1142,6 +1142,189 @@ export function seqAggregate(isProduct, expr, varName, lowVal, highVal, evalFn) 
   return { type: 'function', name: isProduct ? 'prodseq' : 'sumseq', args: [expr, symbol(varName), lowVal, highVal] };
 }
 
+
+function extractPolyCoeffs(node, varName) {
+  if (!containsSymbol(node, varName)) return [node];
+  if (node.type === 'symbol' && node.name === varName) return [zeroVal, oneVal];
+  if (node.type === 'operation') {
+    if (node.op === '+' || node.op === '-') {
+      const l = extractPolyCoeffs(node.left, varName);
+      const r = extractPolyCoeffs(node.right, varName);
+      if (!l || !r) return null;
+      const len = Math.max(l.length, r.length);
+      const out = [];
+      for (let i = 0; i < len; i++) {
+        const a = l[i] || zeroVal;
+        const b = r[i] || zeroVal;
+        out.push(simplifySymbolic(combine(node.op, a, b)));
+      }
+      return out;
+    }
+    if (node.op === '*') {
+      const l = extractPolyCoeffs(node.left, varName);
+      const r = extractPolyCoeffs(node.right, varName);
+      if (!l || !r) return null;
+      const out = new Array(l.length + r.length - 1).fill(zeroVal);
+      for (let i = 0; i < l.length; i++) {
+        for (let j = 0; j < r.length; j++) {
+          out[i + j] = simplifySymbolic(combine('+', out[i + j], combine('*', l[i], r[j])));
+        }
+      }
+      return out;
+    }
+    if (node.op === '/' && !containsSymbol(node.right, varName)) {
+      const l = extractPolyCoeffs(node.left, varName);
+      if (!l) return null;
+      return l.map(c => simplifySymbolic(combine('/', c, node.right)));
+    }
+    if (node.op === '^' && node.left.type === 'symbol' && node.left.name === varName && numeric(node.right)) {
+      const exp = real(node.right);
+      if (Number.isInteger(exp) && exp >= 0 && exp <= 12) {
+        const out = new Array(exp + 1).fill(zeroVal);
+        out[exp] = oneVal;
+        return out;
+      }
+    }
+  }
+  return null;
+}
+
+function matchScaledExp(node, varName) {
+  if (!node) return null;
+  if (node.type === 'operation' && node.op === '^' && node.left.type === 'constant' && node.left.name === 'e') {
+    const lin = matchLinear(node.right, varName);
+    if (lin && !zero(lin.a)) {
+      const k0 = zero(lin.b) ? oneVal : combine('^', constant('e'), lin.b);
+      return { k0, r: lin.a, expNode: combine('^', constant('e'), combine('*', lin.a, symbol(varName))) };
+    }
+  }
+  if (node.type === 'operation' && node.op === '*') {
+    if (!containsSymbol(node.left, varName)) {
+      const m = matchScaledExp(node.right, varName);
+      if (m) return { ...m, k0: combine('*', node.left, m.k0) };
+    }
+    if (!containsSymbol(node.right, varName)) {
+      const m = matchScaledExp(node.left, varName);
+      if (m) return { ...m, k0: combine('*', node.right, m.k0) };
+    }
+  }
+  if (node.type === 'operation' && node.op === '/' && !containsSymbol(node.right, varName)) {
+    const m = matchScaledExp(node.left, varName);
+    if (m) return { ...m, k0: combine('/', m.k0, node.right) };
+  }
+  return null;
+}
+
+function matchScaledTrig(node, varName) {
+  if (!node) return null;
+  if (node.type === 'function' && (node.name === 'sin' || node.name === 'cos') && node.args.length === 1) {
+    const lin = matchLinear(node.args[0], varName);
+    if (lin && !zero(lin.a) && zero(lin.b)) {
+      return { kind: node.name, k0: oneVal, w: lin.a };
+    }
+  }
+  if (node.type === 'operation' && node.op === '*') {
+    if (!containsSymbol(node.left, varName)) {
+      const m = matchScaledTrig(node.right, varName);
+      if (m) return { ...m, k0: combine('*', node.left, m.k0) };
+    }
+    if (!containsSymbol(node.right, varName)) {
+      const m = matchScaledTrig(node.left, varName);
+      if (m) return { ...m, k0: combine('*', node.right, m.k0) };
+    }
+  }
+  if (node.type === 'operation' && node.op === '/' && !containsSymbol(node.right, varName)) {
+    const m = matchScaledTrig(node.left, varName);
+    if (m) return { ...m, k0: combine('/', m.k0, node.right) };
+  }
+  return null;
+}
+
+function particularSolution2ndOrder(A, B, C, forcing, varName) {
+  const x = symbol(varName);
+  if (!containsSymbol(forcing, varName)) {
+    if (!zero(C)) return combine('/', forcing, C);
+    if (!zero(B)) return combine('*', combine('/', forcing, B), x);
+    return combine('*', combine('/', forcing, combine('*', twoVal, A)), combine('^', x, twoVal));
+  }
+
+  // Superposition for sums and differences
+  if (forcing.type === 'operation' && (forcing.op === '+' || forcing.op === '-')) {
+    const p1 = particularSolution2ndOrder(A, B, C, forcing.left, varName);
+    const p2 = particularSolution2ndOrder(A, B, C, forcing.right, varName);
+    if (p1 && p2) return simplifySymbolic(combine(forcing.op, p1, p2));
+  }
+
+  // Polynomial forcing
+  const poly = extractPolyCoeffs(forcing, varName);
+  if (poly) {
+    const d = poly.length - 1;
+    const m = !zero(C) ? 0 : !zero(B) ? 1 : 2;
+    const a = new Array(d + 1).fill(zeroVal);
+    for (let j = d; j >= 0; j--) {
+      let rhs = poly[j];
+      if (m === 0) {
+        if (j + 1 <= d) rhs = combine('-', rhs, combine('*', combine('*', B, exact(BigInt(j + 1))), a[j + 1]));
+        if (j + 2 <= d) rhs = combine('-', rhs, combine('*', combine('*', A, exact(BigInt((j + 2) * (j + 1)))), a[j + 2]));
+        a[j] = simplifySymbolic(combine('/', rhs, C));
+      } else if (m === 1) {
+        if (j + 1 <= d) rhs = combine('-', rhs, combine('*', combine('*', A, exact(BigInt((j + 2) * (j + 1)))), a[j + 1]));
+        a[j] = simplifySymbolic(combine('/', rhs, combine('*', B, exact(BigInt(j + 1)))));
+      } else {
+        a[j] = simplifySymbolic(combine('/', rhs, combine('*', A, exact(BigInt((j + 2) * (j + 1))))));
+      }
+    }
+    let yp = zeroVal;
+    for (let j = 0; j <= d; j++) {
+      if (zero(a[j])) continue;
+      const pow = j + m;
+      const term = pow === 0 ? a[j] : pow === 1 ? combine('*', a[j], x) : combine('*', a[j], combine('^', x, exact(BigInt(pow))));
+      yp = combine('+', yp, term);
+    }
+    return simplifySymbolic(yp);
+  }
+
+  // Exponential forcing: k0 * e^(r*x)
+  const expMatch = matchScaledExp(forcing, varName);
+  if (expMatch) {
+    const { k0, r, expNode } = expMatch;
+    const charVal = simplifySymbolic(combine('+', combine('*', A, combine('*', r, r)), combine('+', combine('*', B, r), C)));
+    if (!zero(charVal)) return simplifySymbolic(combine('*', combine('/', k0, charVal), expNode));
+    const charDeriv = simplifySymbolic(combine('+', combine('*', twoVal, combine('*', A, r)), B));
+    if (!zero(charDeriv)) return simplifySymbolic(combine('*', combine('/', k0, charDeriv), combine('*', x, expNode)));
+    return simplifySymbolic(combine('*', combine('/', k0, combine('*', twoVal, A)), combine('*', combine('^', x, twoVal), expNode)));
+  }
+
+  // Sinusoidal forcing: k0 * cos(w*x) or k0 * sin(w*x)
+  const trigMatch = matchScaledTrig(forcing, varName);
+  if (trigMatch) {
+    const { kind, k0, w } = trigMatch;
+    const denom = simplifySymbolic(combine('-', C, combine('*', A, combine('*', w, w))));
+    const bw = simplifySymbolic(combine('*', B, w));
+    const det = simplifySymbolic(combine('+', combine('*', denom, denom), combine('*', bw, bw)));
+    const wx = combine('*', w, x);
+    const cosWx = { type: 'function', name: 'cos', args: [wx] };
+    const sinWx = { type: 'function', name: 'sin', args: [wx] };
+    if (!zero(det)) {
+      const M = kind === 'cos'
+        ? simplifySymbolic(combine('/', combine('*', k0, denom), det))
+        : simplifySymbolic(combine('/', neg(combine('*', k0, bw)), det));
+      const N = kind === 'cos'
+        ? simplifySymbolic(combine('/', combine('*', k0, bw), det))
+        : simplifySymbolic(combine('/', combine('*', k0, denom), det));
+      return simplifySymbolic(combine('+', combine('*', M, cosWx), combine('*', N, sinWx)));
+    }
+    // Resonant case: B == 0 and C == A*w^2
+    const twoAw = combine('*', twoVal, combine('*', A, w));
+    if (kind === 'cos') {
+      return simplifySymbolic(combine('*', combine('/', k0, twoAw), combine('*', x, sinWx)));
+    }
+    return simplifySymbolic(combine('*', combine('/', neg(k0), twoAw), combine('*', x, cosWx)));
+  }
+
+  return null;
+}
+
 export function solveOdeSymbolic(odeNode, varName, depVar, evalFn, resolve, solveFn, settings = {}) {
   // Split conjunctions of ODE + initial/boundary conditions
   const clauses = [];
@@ -1249,10 +1432,8 @@ export function solveOdeSymbolic(odeNode, varName, depVar, evalFn, resolve, solv
             }
             let yp = zeroVal;
             if (!zero(forcing)) {
-              if (containsSymbol(forcing, varName)) throw new TypeError('Variable forcing is not supported for this differential equation.');
-              if (!zero(C)) yp = combine('/', forcing, C);
-              else if (!zero(B)) yp = combine('*', combine('/', forcing, B), x);
-              else yp = combine('*', combine('/', forcing, combine('*', twoVal, A)), combine('^', x, twoVal));
+              yp = particularSolution2ndOrder(A, B, C, forcing, varName);
+              if (!yp) throw new TypeError('Variable forcing is not supported for this differential equation.');
             }
             general = operation('=', y, simplifySymbolic(combine('+', yh, yp)));
           }
