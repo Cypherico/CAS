@@ -52,3 +52,20 @@ test('deSolve solves 2nd-order non-homogeneous ODEs via undetermined coefficient
   assert.equal(format(evalCas("deSolve(y''+y=cos(x),x,y)"), 6), 'y=c1*cos(x)+c2*sin(x)+(1/2)*x*sin(x)');
   assert.equal(format(evalCas("deSolve(y''+y=x and y(0)=0 and y'(0)=2,x,y)"), 6), 'y=sin(x)+x');
 });
+
+test('deriveSteps covers limit, expand, completeSquare, det, trace, laplace, and deSolve', () => {
+  for (const expr of [
+    'limit(sin(x)/x,x,0)',
+    'expand((x+1)^2)',
+    'completeSquare(x^2+4*x+1,x)',
+    'det([1,2;3,4])',
+    'trace([1,2;3,4])',
+    'laplace(exp(2*t),t,s)',
+    "deSolve(y''+y=0,x,y)",
+    'integral(x^2,x,0,1)',
+  ]) {
+    const res = evalCas(expr);
+    const steps = deriveSteps(expr, res, 6);
+    assert.equal(steps.length, 3, 'Expected 3 steps for ' + expr);
+  }
+});
