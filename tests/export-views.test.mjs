@@ -5,6 +5,8 @@ import {
   exportCalculatorMarkdown,
   exportNotesLatex,
   exportNotesMarkdown,
+  exportSvgAsPng,
+  serializeSvgElement,
 } from '../src/core/export-views.mjs';
 import { exact } from '../src/core/numbers.mjs';
 
@@ -34,4 +36,23 @@ test('exportCalculatorLatex formats calculator history entries', () => {
   assert.equal(exportCalculatorLatex([]), '');
   assert.match(exportCalculatorMarkdown([{ source: '1+1', result: exact(2n) }]), /1\. `1\+1` → `2`/);
   assert.match(exportNotesMarkdown({ blocks: [{ kind: 'text', heading: true, text: 'Hi' }] }), /## Hi/);
+});
+
+test('serializeSvgElement adds XML header and exportSvgAsPng handles null safely', async () => {
+  assert.equal(await exportSvgAsPng(null), null);
+  const fakeSvg = {
+    clientWidth: 400,
+    clientHeight: 300,
+    cloneNode() {
+      return {
+        attrs: {},
+        setAttribute(k, v) { this.attrs[k] = v; },
+        getAttribute(k) { return this.attrs[k] ?? null; },
+        outerHTML: '<svg width="400" height="300"></svg>',
+      };
+    },
+  };
+  const xml = serializeSvgElement(fakeSvg);
+  assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.match(xml, /<svg/);
 });

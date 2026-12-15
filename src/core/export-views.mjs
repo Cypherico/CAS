@@ -102,3 +102,36 @@ export function serializeSvgElement(svg) {
   if (!clone.getAttribute('height') && svg.clientHeight) clone.setAttribute('height', String(svg.clientHeight));
   return '<?xml version="1.0" encoding="UTF-8"?>\n' + clone.outerHTML;
 }
+
+export function exportSvgAsPng(svg, scale = 2) {
+  const xml = serializeSvgElement(svg);
+  if (!xml) return Promise.resolve(null);
+  const w = Number(svg.getAttribute('width')) || svg.clientWidth || 800;
+  const h = Number(svg.getAttribute('height')) || svg.clientHeight || 500;
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL('image/png'));
+      } catch (err) {
+        URL.revokeObjectURL(url);
+        reject(err);
+      }
+    };
+    img.onerror = err => {
+      URL.revokeObjectURL(url);
+      reject(err);
+    };
+    img.src = url;
+  });
+}

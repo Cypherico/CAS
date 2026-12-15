@@ -16,7 +16,7 @@ import { decodeDocument, decodeRecovery, encodeDocument, encodeRecovery, newDocu
 import { deleteSavedFile, listSavedFiles, loadSavedFile, renameSavedFile, saveSavedFile } from '../core/file-library.mjs';
 import { format } from '../core/values.mjs';
 import { deriveSteps } from '../core/steps.mjs';
-import { exportCalculatorLatex, exportCalculatorMarkdown, exportNotesLatex, exportNotesMarkdown, serializeSvgElement } from '../core/export-views.mjs';
+import { exportCalculatorLatex, exportCalculatorMarkdown, exportNotesLatex, exportNotesMarkdown, exportSvgAsPng, serializeSvgElement } from '../core/export-views.mjs';
 import { mathDisplay } from './math-display.mjs';
 import { calculatorMenu, documentMenu, insertMenu, trigMenu, inequalityMenu, templateMenu, symbolMenu, graphMenu, graphAnalysis, distributionFields, sheetMenu, notesMenu, geometryMenu, widgetMenu, programMenu } from './menus.mjs';
 
@@ -1760,6 +1760,20 @@ function named(action) {
       if (!svg) { setState({ ...state, error: 'Switch to a Graph, Geometry, or Data & Statistics pane to export SVG.' }); return; }
       triggerDownload('cas-view.svg', serializeSvgElement(svg), 'image/svg+xml');
       setState({ ...state, notice: 'Exported cas-view.svg.' });
+      return;
+    }
+    case 'export-png': {
+      const pane = activePaneOf(pageOf(state));
+      const svg = pane.graph ? $('plot') : pane.geometry ? $('geometry-page').querySelector('svg') : pane.data ? $('data-page').querySelector('svg') : null;
+      if (!svg) { setState({ ...state, error: 'Switch to a Graph, Geometry, or Data & Statistics pane to export PNG.' }); return; }
+      exportSvgAsPng(svg).then(dataUrl => {
+        if (!dataUrl) return;
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = 'cas-view.png';
+        a.click();
+        setState({ ...state, notice: 'Exported cas-view.png.' });
+      }).catch(err => setState({ ...state, error: 'PNG export failed: ' + err.message }));
       return;
     }
  tutorSidebar.toggle(); return;

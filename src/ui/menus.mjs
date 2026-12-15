@@ -255,6 +255,7 @@ export const documentMenu = [
     action('Export SVG (Graph / Geometry / Plot)', 'export-svg', '1'),
     action('Export Markdown (Notes / Calculator)', 'export-markdown', '2'),
     action('Export LaTeX (Notes / Calculator)', 'export-latex', '3'),
+    action('Export PNG (Graph / Geometry / Plot)', 'export-png', '4'),
   ]),
   group('Edit', [
     action('Undo', 'global-undo', '1'),
