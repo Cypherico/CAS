@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { calculate } from '../src/core/engine.mjs';
 import { parse } from '../src/core/parser.mjs';
 import { real } from '../src/core/numbers.mjs';
+import { format } from '../src/core/values.mjs';
 
 const evalCas = (source, forceApproximate = true) =>
   calculate({ source, variables: {}, settings: { digits: 8, angle: 'radian' }, forceApproximate }, parse(source)).result;
@@ -41,4 +42,12 @@ test('qr decomposes A into orthogonal Q and upper-triangular R', () => {
   assert.ok(Math.abs(qtq00 - 1) < 1e-9);
   assert.ok(Math.abs(qtq01) < 1e-9);
   assert.ok(Math.abs(R[1][0]) < 1e-9);
+});
+
+test('trace, corrMat, delVoid, and isVoid evaluate accurately', () => {
+  assert.equal(format(calculate({ source: 'trace([1,2;3,a])' }).result), '1+a');
+  assert.equal(format(calculate({ source: 'corrMat({1,2,3},{3,2,1})' }).result), '[1, -1; -1, 1]');
+  assert.equal(format(calculate({ source: 'delVoid({1,undef,2,undef,3})' }).result), '{1, 2, 3}');
+  assert.equal(format(calculate({ source: 'isVoid(undef)' }).result), 'true');
+  assert.equal(format(calculate({ source: 'isVoid(5)' }).result), 'false');
 });

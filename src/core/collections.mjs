@@ -1,9 +1,9 @@
 import { approximate, exact, integer, numeric, real } from './numbers.mjs';
-import { combine, constant, list, makeComplex, operation, squareRoot, undefValue, zero } from './values.mjs';
+import { combine, constant, list, makeComplex, operation, squareRoot, truth, undefValue, zero } from './values.mjs';
 
 export const collectionCommands = {
   augment: [2], charpoly: [2], colaugment: [2], coldim: [1], colnorm: [1], count: [1], crossp: [2], cumulativesum: [1],
-  deltalist: [1], det: [1, 2], diag: [1], dim: [1], dotp: [2], eigvc: [1], eigvl: [1], frequency: [2], identity: [1], listtomat: [1, 2], lu: [1], mattolist: [1], norm: [1], qr: [1], rank: [1],
+  corrmat: [1, 2, 3, 4, 5, 6], deltalist: [1], delvoid: [1], det: [1, 2], diag: [1], dim: [1], dotp: [2], eigvc: [1], eigvl: [1], frequency: [2], identity: [1], isvoid: [1], listtomat: [1, 2], lu: [1], mattolist: [1], norm: [1], qr: [1], rank: [1], trace: [1],
   max: [1, 2], mean: [1, 2], median: [1, 2], min: [1, 2], mrow: [3], mrowadd: [4], newlist: [1], newmat: [2],
   product: [1, 2, 3], ref: [1, 2], rotate: [1, 2], rowadd: [3], rowdim: [1], rownorm: [1], rowswap: [3], rref: [1, 2], svd: [1],
   shift: [1, 2], simult: [2, 3], stdevpop: [1, 2], stdevsamp: [1, 2],
@@ -11,7 +11,7 @@ export const collectionCommands = {
 };
 export const collectionLabels = {
   charpoly: 'charPoly', colaugment: 'colAugment', coldim: 'colDim', colnorm: 'colNorm', crossp: 'crossP', cumulativesum: 'cumulativeSum',
-  deltalist: 'ΔList', dotp: 'dotP', eigvc: 'eigVc', eigvl: 'eigVl', listtomat: 'list►mat', mattolist: 'mat►list', mrow: 'mRow', mrowadd: 'mRowAdd', newlist: 'newList', newmat: 'newMat',
+  corrmat: 'corrMat', deltalist: 'ΔList', delvoid: 'delVoid', dotp: 'dotP', eigvc: 'eigVc', eigvl: 'eigVl', isvoid: 'isVoid', listtomat: 'list►mat', mattolist: 'mat►list', mrow: 'mRow', mrowadd: 'mRowAdd', newlist: 'newList', newmat: 'newMat',
   rowadd: 'rowAdd', rowdim: 'rowDim', rownorm: 'rowNorm', rowswap: 'rowSwap', stdevpop: 'stDevPop', stdevsamp: 'stDevSamp',
   submat: 'subMat', unitv: 'unitV', varpop: 'varPop', varsamp: 'varSamp',
 };
@@ -841,6 +841,46 @@ export function calculateCollection(name, args, { approximate: forceApproximate 
       }
       const toMat = mat => matrix(mat.map(r => r.map(approximate)));
       return list([toMat(U), toMat(S), toMat(Vord)]);
+    }
+    case 'trace': {
+      const rows = squareRows(a);
+      return rows.reduce((acc, row, i) => add(acc, row[i]), zeroValue);
+    }
+    case 'delvoid': {
+      if (!isList(a)) throw new TypeError('delVoid requires a list.');
+      const isVoidItem = item => item.type === 'undef' || (item.type === 'symbol' && item.name === 'undef');
+      return list(a.items.filter(item => !isVoidItem(item)));
+    }
+    case 'isvoid': {
+      return truth(a.type === 'undef' || (a.type === 'symbol' && a.name === 'undef'));
+    }
+    case 'corrmat': {
+      let cols;
+      if (args.length === 1 && isMatrix(a)) {
+        const rows = rowsOf(a);
+        if (rows.length < 2) throw new RangeError('corrMat requires at least 2 observations.');
+        cols = columns(rows).map(c => c.map(real));
+      } else {
+        const lists = args.length >= 2 ? args : (isList(a) && a.items.every(isList) ? a.items : null);
+        if (!lists || lists.length < 2) throw new TypeError('corrMat requires a matrix or at least two lists.');
+        const len = lists[0].items.length;
+        if (len < 2 || lists.some(l => !isList(l) || l.items.length !== len)) {
+          throw new RangeError('corrMat lists must have equal length of at least 2.');
+        }
+        cols = lists.map(l => l.items.map(real));
+      }
+      const n = cols[0].length;
+      const means = cols.map(c => c.reduce((s, v) => s + v, 0) / n);
+      const sds = cols.map((c, idx) => Math.sqrt(c.reduce((s, v) => s + (v - means[idx]) ** 2, 0)));
+      const mat = cols.map((ci, i) => cols.map((cj, j) => {
+        if (i === j) return oneValue;
+        if (sds[i] === 0 || sds[j] === 0) return undefValue();
+        let cov = 0;
+        for (let k = 0; k < n; k++) cov += (ci[k] - means[i]) * (cj[k] - means[j]);
+        const r = Math.max(-1, Math.min(1, cov / (sds[i] * sds[j])));
+        return approximate(r);
+      }));
+      return matrix(mat);
     }
     default: throw new TypeError('Unknown collection command: ' + name + '.');
   }
