@@ -18,7 +18,15 @@ test('grad, jacobian, and hessian compute symbolic vector calculus', () => {
 test('laplace and ilaplace transform common engineering functions', () => {
   assert.equal(format(evalCas('laplace(exp(2*t),t,s)'), 6), '1/(s-2)');
   assert.equal(format(evalCas('laplace(sin(3*t),t,s)'), 6), '3/(s^2+9)');
+  assert.equal(format(evalCas('laplace(t*cos(2*t),t,s)|s=5'), 6), format(evalCas('(5^2-4)/(5^2+4)^2'), 6));
+  assert.equal(format(evalCas('laplace(t^2*exp(3*t),t,s)'), 6), '2/(s-3)^3');
+  assert.equal(format(evalCas('laplace(heaviside(t-2),t,s)'), 6), 'exp(-2*s)/s');
+  assert.equal(format(evalCas('laplace(dirac(t-3),t,s)'), 6), 'exp(-3*s)');
   assert.equal(format(evalCas('ilaplace(1/(s-4),s,t)'), 6), 'exp(4*t)');
+  assert.equal(format(evalCas('ilaplace(1/(s-2)^3,s,t)'), 6), '(1/2)*t^2*exp(2*t)');
+  assert.equal(format(evalCas('ilaplace(2/((s-1)^2+4),s,t)'), 6), 'exp(t)*sin(2*t)');
+  assert.equal(format(evalCas('ilaplace((s-1)/((s-1)^2+9),s,t)'), 6), 'exp(t)*cos(3*t)');
+  assert.equal(format(evalCas('ilaplace(s/(s^2-9),s,t)'), 6), 'cosh(3*t)');
 });
 
 test('svd decomposes matrix into U, S, V with singular values', () => {

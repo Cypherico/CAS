@@ -1897,6 +1897,9 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
       case 'call': {
         const { name, args } = node;
         if (!own(commands, name)) {
+          if (ignored.size > 0 && (name === 'heaviside' || name === 'unitstep' || name === 'dirac') && args.length === 1) {
+            return { type: 'function', name, args: [visit(args[0], ignored)] };
+          }
           const fn = scope[name];
           if (fn?.type !== 'callable') throw new TypeError('Unknown command: ' + name + '.');
           if (args.length !== fn.params.length) throw new TypeError('Wrong number of arguments for ' + name + '.');
