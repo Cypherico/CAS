@@ -30,3 +30,25 @@ test('sampleSurface3d and buildMeshFaces3d evaluate z(x, y) and sort faces by de
     assert.ok(faces[i].depth >= faces[i - 1].depth);
   }
 });
+
+import { zoomWindow3d } from '../src/graphs/graph3d.mjs';
+
+test('sampleSurface3d caches identical surface evaluations and supports wireframe faces', () => {
+  const g = emptyGraph3d();
+  const r1 = sampleSurface3d('x^2 + y^2', g.window, 8);
+  const r2 = sampleSurface3d('x^2 + y^2', g.window, 8);
+  assert.strictEqual(r1, r2);
+  const wireFaces = buildMeshFaces3d(r1, g.window, { ...g.view, wireframe: true }, 600, 400);
+  assert.ok(wireFaces.length > 0);
+  assert.equal(wireFaces[0].fill, 'none');
+  assert.match(wireFaces[0].stroke, /^hsla\(/);
+});
+
+test('zoomWindow3d scales 3D bounds symmetrically', () => {
+  const g = emptyGraph3d();
+  const zoomed = zoomWindow3d(g.window, 0.5);
+  assert.equal(zoomed.xMin, -2.5);
+  assert.equal(zoomed.xMax, 2.5);
+  assert.equal(zoomed.zMin, -2.5);
+  assert.equal(zoomed.zMax, 2.5);
+});

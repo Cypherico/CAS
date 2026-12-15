@@ -5,7 +5,7 @@ import { parse } from '../core/parser.mjs';
 export const emptyGraph3d = () => ({
   expressions: ['', '', '', ''],
   window: { xMin: -5, xMax: 5, yMin: -5, yMax: 5, zMin: -5, zMax: 5 },
-  view: { azimuth: 35, elevation: 25, grid: 16 },
+  view: { azimuth: 35, elevation: 25, grid: 16, wireframe: false },
 });
 
 export function validGraph3d(g) {
@@ -51,9 +51,35 @@ export function projectPoint3d(x, y, z, window, view, width, height) {
   };
 }
 
+const surfaceCache = new Map();
+const SURFACE_CACHE_LIMIT = 32;
+
+export function zoomWindow3d(w, factor) {
+  const scale = Math.max(0.2, Math.min(5, factor));
+  const span = (a, b) => {
+    const mid = (a + b) / 2;
+    const half = ((b - a) / 2) * scale;
+    return [mid - half, mid + half];
+  };
+  const [xMin, xMax] = span(w.xMin, w.xMax);
+  const [yMin, yMax] = span(w.yMin, w.yMax);
+  const [zMin, zMax] = span(w.zMin, w.zMax);
+  return { xMin, xMax, yMin, yMax, zMin, zMax };
+}
+
 export function sampleSurface3d(expr, window, grid = 16, variables = {}, settings = {}) {
   const trimmed = String(expr ?? '').trim();
   if (!trimmed) return [];
+  const canCache = !variables || Object.keys(variables).length === 0;
+  const cacheKey = canCache
+    ? JSON.stringify([trimmed, window.xMin, window.xMax, window.yMin, window.yMax, grid, settings?.angle ?? 'radian'])
+    : null;
+  if (cacheKey && surfaceCache.has(cacheKey)) {
+    const hit = surfaceCache.get(cacheKey);
+    surfaceCache.delete(cacheKey);
+    surfaceCache.set(cacheKey, hit);
+    return hit;
+  }
   const ast = parse(trimmed);
   const rows = [];
   for (let i = 0; i <= grid; i++) {
@@ -75,10 +101,14 @@ export function sampleSurface3d(expr, window, grid = 16, variables = {}, setting
     }
     rows.push(row);
   }
+  if (cacheKey) {
+    if (surfaceCache.size >= SURFACE_CACHE_LIMIT) surfaceCache.delete(surfaceCache.keys().next().value);
+    surfaceCache.set(cacheKey, rows);
+  }
   return rows;
 }
 
-export function buildMeshFaces3d(gridRows, window, view, width, height, hueOffset = 0) {
+export function buildMeshFaces3d(gridRows, window, view, width, height, hueOffset = 0, wireframe = Boolean(view?.wireframe)) {
   if (!gridRows.length) return [];
   const projected = gridRows.map(row => row.map(pt =>
     Number.isFinite(pt.z)
@@ -99,7 +129,8 @@ export function buildMeshFaces3d(gridRows, window, view, width, height, hueOffse
       faces.push({
         depth,
         points: `${p00.sx.toFixed(1)},${p00.sy.toFixed(1)} ${p10.sx.toFixed(1)},${p10.sy.toFixed(1)} ${p11.sx.toFixed(1)},${p11.sy.toFixed(1)} ${p01.sx.toFixed(1)},${p01.sy.toFixed(1)}`,
-        fill: `hsla(${hue.toFixed(0)}, 68%, 58%, 0.82)`,
+        fill: wireframe ? 'none' : `hsla(${hue.toFixed(0)}, 68%, 58%, 0.82)`,
+        stroke: wireframe ? `hsla(${hue.toFixed(0)}, 68%, 42%, 0.88)` : '#24344044',
       });
     }
   }

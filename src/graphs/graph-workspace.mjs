@@ -261,8 +261,8 @@ export function createGraphWorkspace(host, onChange) {
           plot.append(svg('polygon', {
             points: face.points,
             fill: face.fill,
-            stroke: '#24344044',
-            'stroke-width': 0.6,
+            stroke: face.stroke ?? '#24344044',
+            'stroke-width': v3.wireframe ? 0.9 : 0.6,
           }));
         }
       });
@@ -646,6 +646,25 @@ export function createGraphWorkspace(host, onChange) {
     expressions.replaceChildren();
     if (data.mode3d) {
       const g3 = data.graph3d ?? emptyGraph3d();
+      const bar3d = document.createElement('div');
+      bar3d.className = 'graph3d-controls';
+      const wireBtn = document.createElement('button');
+      wireBtn.type = 'button';
+      wireBtn.textContent = g3.view.wireframe ? 'Shaded' : 'Wireframe';
+      wireBtn.title = 'Toggle 3D surface wireframe';
+      wireBtn.addEventListener('click', () => {
+        update({ ...data, graph3d: { ...g3, view: { ...g3.view, wireframe: !g3.view.wireframe } } });
+      });
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.textContent = 'Reset 3D View';
+      resetBtn.title = 'Reset 3D camera and bounds';
+      resetBtn.addEventListener('click', () => {
+        const def = emptyGraph3d();
+        update({ ...data, graph3d: { ...g3, window: def.window, view: { ...def.view, wireframe: Boolean(g3.view.wireframe) } } });
+      });
+      bar3d.append(wireBtn, resetBtn);
+      expressions.append(bar3d);
       g3.expressions.forEach((source, index) => {
         const row = document.createElement('form');
         const label = document.createElement('label');
@@ -2050,6 +2069,13 @@ export function createGraphWorkspace(host, onChange) {
   plot.addEventListener('wheel', event => {
     if (!event.deltaY && !event.deltaX) return;
     event.preventDefault();
+    if (data.mode3d) {
+      const g3 = data.graph3d ?? emptyGraph3d();
+      const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? plot.clientHeight : 1;
+      const delta = Math.max(-0.34, Math.min(0.34, event.deltaY * multiplier * 0.0015));
+      update({ ...data, graph3d: { ...g3, window: zoomWindow3d(g3.window, Math.exp(delta)) } });
+      return;
+    }
     const { u, v } = viewportPosition(event);
     const w = wheelWindow ?? data.window;
     const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? plot.clientHeight : 1;
