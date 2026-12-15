@@ -94,3 +94,15 @@ test('evaluateCaptureValue and validSheet validate widths, captures, and functio
   assert.equal(validSheet(valid), true);
   assert.equal(validSheet({ ...valid, widths: { a: 10 } }), false);
 });
+
+import { columnQuickStats, evaluateSheets } from '../src/spreadsheet/data.mjs';
+
+test('columnQuickStats computes count, sum, mean, median, min, and max for numeric columns', () => {
+  const sheet = emptySheet();
+  sheet.cells = { a1: '2', a2: '4', a3: '6', a4: '8', a5: 'text' };
+  const problem = { pages: [{ sheet }], variables: {} };
+  const values = evaluateSheets(problem, { digits: 6, angle: 'radian' });
+  const st = columnQuickStats(values, 0, 'a');
+  assert.deepEqual(st, { count: 4, sum: 20, mean: 5, median: 5, min: 2, max: 8 });
+  assert.equal(columnQuickStats(values, 0, 'b'), null);
+});

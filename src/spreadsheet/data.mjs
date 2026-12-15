@@ -585,3 +585,28 @@ export function exportSheetToCsv(sheet, values = null, page = 0, digits = 6) {
   }
   return out.join('\n');
 }
+
+export function columnQuickStats(values, page, columnKey) {
+  if (!values || !columnKey || !/^[a-p]$/i.test(columnKey)) return null;
+  const col = values.read(page, columnKey.toLowerCase());
+  if (!col || col.type !== 'list' || !col.items.length) return null;
+  const nums = [];
+  for (const item of col.items) {
+    if (numeric(item)) {
+      const v = real(item);
+      if (Number.isFinite(v)) nums.push(v);
+    }
+  }
+  if (!nums.length) return null;
+  const sorted = [...nums].sort((a, b) => a - b);
+  const sum = nums.reduce((acc, v) => acc + v, 0);
+  const count = nums.length;
+  return {
+    count,
+    sum,
+    mean: sum / count,
+    median: median(sorted),
+    min: sorted[0],
+    max: sorted[count - 1],
+  };
+}

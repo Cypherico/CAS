@@ -1,7 +1,7 @@
 import { sheetAnalysisTitles } from './sheet-stats.mjs';
 import { approximate, numeric, real } from '../core/numbers.mjs';
 import {
-  columnLetter, sheetWidth, sheetHeight, validListName, dataModel, statsColumn,
+  columnLetter, sheetWidth, sheetHeight, validListName, dataModel, statsColumn, columnQuickStats,
   moveSheetColumn, insertSheetCell, insertSheetRow, insertSheetColumn, deleteSheetColumn,
   generateSequenceValues, evaluateCaptureValue, parseCsvToSheetCells, exportSheetToCsv,
 } from './data.mjs';
@@ -124,6 +124,7 @@ export function createSheet(root, update, quickGraph, graphBridge = null) {
     active = focus && table.querySelector('[data-kind="' + focus.kind + '"][data-key="' + focus.key + '"]');
     if (refocus) active?.focus();
     extendViewport();
+    updateQuickStats(active?.dataset?.key?.[0] ?? selectedColumns()[0]);
   }
 
   function appendRows(start) {
