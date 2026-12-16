@@ -1,0 +1,123 @@
+import { format } from '../core/values.mjs';
+import { createStyler } from './format.mjs';
+import { resetSession } from './session.mjs';
+
+export const DOT_COMMANDS = [
+  '.help', '.exit', '.quit', '.clear', '.reset',
+  '.vars', '.delvar', '.history',
+  '.mode', '.angle', '.digits', '.complex',
+  '.steps', '.latex', '.pretty', '.json', '.time',
+];
+
+const DOT_HELP = `REPL Commands:
+  .help                   Show this command list
+  .exit, .quit            Exit the CLI
+  .clear                  Clear the terminal screen
+  .reset                  Clear all variables, ans, and history
+  .vars                   List defined variables
+  .delvar <name>          Delete a variable
+  .history [n]            Show recent calculation history
+  .mode [exact|approx]    Get or set calculation mode
+  .angle [rad|deg|grad]   Get or set angle unit
+  .digits [1..15]         Get or set display precision
+  .complex [real|rect|polar] Get or set complex format
+  .steps [on|off]         Toggle step-by-step derivations
+  .latex [on|off]         Toggle LaTeX output
+  .pretty [on|off]        Toggle Unicode pretty-printing
+  .json [on|off]          Toggle JSON output
+  .time [on|off]          Toggle timing output`;
+
+function parseToggle(arg, current) {
+  if (!arg) return !current;
+  if (arg === 'on' || arg === 'true' || arg === '1') return true;
+  if (arg === 'off' || arg === 'false' || arg === '0') return false;
+  throw new RangeError(`Expected on or off, got ${arg}`);
+}
+
+export function isDotCommand(line) {
+  return String(line ?? '').trim().startsWith('.');
+}
+
+export function runDotCommand(line, session, io = {}) {
+  const stdout = io.stdout ?? process.stdout;
+  const styler = io.styler ?? createStyler(false);
+  const trimmed = String(line ?? '').trim();
+  const [cmdRaw, ...rest] = trimmed.split(/\s+/);
+  const cmd = cmdRaw.toLowerCase();
+  const arg = rest[0]?.toLowerCase();
+
+  if (cmd === '.exit' || cmd === '.quit') return { exit: true };
+  if (cmd === '.help') { stdout.write(DOT_HELP + '\n'); return { exit: false }; }
+  if (cmd === '.clear') { stdout.write('\x1b[2J\x1b[H'); return { exit: false }; }
+  if (cmd === '.reset') {
+    resetSession(session);
+    stdout.write(styler.dim('Session reset.') + '\n');
+    return { exit: false };
+  }
+  if (cmd === '.vars') {
+    const entries = Object.entries(session.variables);
+    if (!entries.length) { stdout.write(styler.dim('No variables defined.') + '\n'); return { exit: false }; }
+    for (const [k, v] of entries) {
+      stdout.write(`${styler.cyan(k)} = ${format(v, session.digits)}\n`);
+    }
+    return { exit: false };
+  }
+  if (cmd === '.delvar') {
+    if (!rest[0]) throw new RangeError('Usage: .delvar <name>');
+    const key = rest[0];
+    if (!Object.hasOwn(session.variables, key)) {
+      stdout.write(styler.dim(`Variable "${key}" is not defined.`) + '\n');
+    } else {
+      delete session.variables[key];
+      stdout.write(styler.dim(`Deleted "${key}".`) + '\n');
+    }
+    return { exit: false };
+  }
+  if (cmd === '.history') {
+    const limit = rest[0] ? Math.max(1, Number(rest[0]) || 20) : 20;
+    const slice = session.history.slice(-limit);
+    if (!slice.length) { stdout.write(styler.dim('History is empty.') + '\n'); return { exit: false }; }
+    const start = session.history.length - slice.length + 1;
+    slice.forEach((item, idx) => {
+      stdout.write(`${styler.dim(`${start + idx}:`)} ${item.source} = ${format(item.result, session.digits)}\n`);
+    });
+    return { exit: false };
+  }
+  if (cmd === '.mode') {
+    if (!arg) { stdout.write(`mode: ${session.exact ? 'exact' : 'approx'}\n`); return { exit: false }; }
+    if (arg !== 'exact' && arg !== 'approx') throw new RangeError('Usage: .mode [exact|approx]');
+    session.exact = arg === 'exact';
+    stdout.write(styler.dim(`Mode set to ${arg}.`) + '\n');
+    return { exit: false };
+  }
+  if (cmd === '.angle') {
+    if (!arg) { stdout.write(`angle: ${session.angle}\n`); return { exit: false }; }
+    if (!['rad', 'deg', 'grad'].includes(arg)) throw new RangeError('Usage: .angle [rad|deg|grad]');
+    session.angle = arg;
+    stdout.write(styler.dim(`Angle unit set to ${arg}.`) + '\n');
+    return { exit: false };
+  }
+  if (cmd === '.digits') {
+    if (!arg) { stdout.write(`digits: ${session.digits}\n`); return { exit: false }; }
+    const n = Number(arg);
+    if (!Number.isInteger(n) || n < 1 || n > 15) throw new RangeError('Usage: .digits [1..15]');
+    session.digits = n;
+    stdout.write(styler.dim(`Digits set to ${n}.`) + '\n');
+    return { exit: false };
+  }
+  if (cmd === '.complex') {
+    if (!arg) { stdout.write(`complex: ${session.complex}\n`); return { exit: false }; }
+    const normalized = arg === 'rect' ? 'rectangular' : arg;
+    if (!['real', 'rectangular', 'polar'].includes(normalized)) throw new RangeError('Usage: .complex [real|rectangular|polar]');
+    session.complex = normalized;
+    stdout.write(styler.dim(`Complex format set to ${normalized}.`) + '\n');
+    return { exit: false };
+  }
+  if (cmd === '.steps') { session.steps = parseToggle(arg, session.steps); stdout.write(styler.dim(`Steps ${session.steps ? 'on' : 'off'}.`) + '\n'); return { exit: false }; }
+  if (cmd === '.latex') { session.latex = parseToggle(arg, session.latex); stdout.write(styler.dim(`LaTeX ${session.latex ? 'on' : 'off'}.`) + '\n'); return { exit: false }; }
+  if (cmd === '.pretty') { session.pretty = parseToggle(arg, session.pretty); stdout.write(styler.dim(`Pretty ${session.pretty ? 'on' : 'off'}.`) + '\n'); return { exit: false }; }
+  if (cmd === '.json') { session.json = parseToggle(arg, session.json); stdout.write(styler.dim(`JSON ${session.json ? 'on' : 'off'}.`) + '\n'); return { exit: false }; }
+  if (cmd === '.time') { session.time = parseToggle(arg, session.time); stdout.write(styler.dim(`Timing ${session.time ? 'on' : 'off'}.`) + '\n'); return { exit: false }; }
+
+  throw new RangeError(`Unknown command: ${cmd}. Type .help for a list of commands.`);
+}
