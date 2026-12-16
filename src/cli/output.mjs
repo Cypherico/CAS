@@ -2,18 +2,13 @@ import { formatPrettyValue } from './pretty.mjs';
 import { format } from '../core/values.mjs';
 import { createStyler } from './format.mjs';
 
-export function formatValueAsLatex(text) {
-  return String(text ?? '')
-    .replace(/\bpi\b/g, '\\pi ')
-    .replace(/\binfinity\b/g, '\\infty ')
-    .replace(/∞/g, '\\infty ')
-    .replace(/π/g, '\\pi ')
-    .replace(/\bsqrt\(([^()]+)\)/g, '\\sqrt{$1}')
-    .replace(/√\(([^()]+)\)/g, '\\sqrt{$1}')
-    .replace(/>=/g, '\\ge ')
-    .replace(/<=/g, '\\le ')
-    .replace(/!=/g, '\\neq ')
-    .replace(/\*/g, ' \\cdot ');
+import { exprToLatex, valueToLatex } from '../core/export-views.mjs';
+
+export function formatValueAsLatex(valueOrText, digits = 6) {
+  if (valueOrText && typeof valueOrText === 'object' && 'type' in valueOrText) {
+    return valueToLatex(valueOrText, digits);
+  }
+  return exprToLatex(String(valueOrText ?? ''));
 }
 
 export function renderEntry(entry, session, styler = createStyler(false)) {
@@ -45,7 +40,7 @@ export function renderEntry(entry, session, styler = createStyler(false)) {
     }
   }
 
-  const rendered = session.latex ? formatValueAsLatex(text) : (session.pretty ? formatPrettyValue(entry.result, session.digits) : text);
+  const rendered = session.latex ? formatValueAsLatex(entry.result, session.digits) : (session.pretty ? formatPrettyValue(entry.result, session.digits) : text);
   lines.push(styler.green(rendered));
 
   if (entry.notice) {
