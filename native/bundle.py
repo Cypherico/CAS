@@ -12,23 +12,37 @@ EXPORT = re.compile(r"^export\s+((?:async\s+)?(?:const|let|function|class))\s+(\
 
 def bundle(entry, ending):
     modules = {}
+    compiling = set()
 
     def compile_module(name):
         if name in modules:
             return
         modules[name] = ''
+        compiling.add(name)
         source = (ROOT / 'src' / name).read_text()
 
         def resolve(match):
             raw_names, relative = match.groups()
-            symbols = [re.sub(r'\s+as\s+', ': ', part.strip()) for part in raw_names.split(',') if part.strip()]
-            names = ', '.join(symbols)
+            pairs = []
+            for part in raw_names.split(','):
+                part = part.strip()
+                if not part:
+                    continue
+                if ' as ' in part:
+                    orig, alias = [p.strip() for p in part.split(' as ', 1)]
+                    pairs.append((orig, alias))
+                else:
+                    pairs.append((part, part))
             dependency = posixpath.normpath(posixpath.join(posixpath.dirname(name), relative))
-            compile_module(dependency)
-            if (name, dependency) in {('core/collections.mjs', 'core/values.mjs'), ('core/engine.mjs', 'core/program-runner.mjs')}:
-                # Both modules share arithmetic. Collections only calls these bindings after initialization.
-                return '\n'.join(f'const {symbol} = (...args) => load("{dependency}").{symbol}(...args);'
-                                 for symbol in symbols)
+            is_cycle = dependency in compiling
+            if not is_cycle:
+                compile_module(dependency)
+            if is_cycle:
+                return '\n'.join(
+                    f'const {alias} = (...args) => load("{dependency}").{orig}(...args);'
+                    for orig, alias in pairs
+                )
+            names = ', '.join(orig if orig == alias else f'{orig}: {alias}' for orig, alias in pairs)
             return f'const {{ {names} }} = load("{dependency}");'
 
         source = IMPORT.sub(resolve, source)
@@ -36,6 +50,7 @@ def bundle(entry, ending):
         source = EXPORT.sub(r'\1 \2', source)
         if re.search(r'^(import |export )', source, re.M) or 'import.meta' in source:
             raise ValueError(f'Unsupported module syntax in {name}')
+        compiling.discard(name)
         modules[name] = f'definitions[{json.dumps(name)}] = (load) => {{\n{source}\nreturn {{{", ".join(names)}}};\n}};'
 
     compile_module(entry)

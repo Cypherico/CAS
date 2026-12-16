@@ -12,11 +12,11 @@ const studyDir = new URL('study/', root);
 const landingFiles = existsSync(studyDir)
   ? (await readdir(studyDir, { withFileTypes: true })).filter(entry => entry.isFile()).map(entry => 'study/' + entry.name)
   : [];
-const files = ['index.html', 'workbench.css', 'manifest.webmanifest', 'icon.svg', ...sourceFiles.filter(entry => entry.isFile() && entry.name.endsWith('.mjs')).map(entry => 'src/' + entry.parentPath.split('/src/').at(-1) + '/' + entry.name)];
+const files = ['index.html', 'workbench.css', 'manifest.webmanifest', 'icon.svg', ...sourceFiles.filter(entry => entry.isFile() && entry.name.endsWith('.mjs') && !entry.parentPath.replaceAll('\\', '/').includes('/src/cli')).map(entry => 'src/' + entry.parentPath.replaceAll('\\', '/').split('/src/').at(-1) + '/' + entry.name)];
 const hash = createHash('sha256');
 for (const file of [...files, ...landingFiles]) {
   const input = new URL(file, root);
-  if (!file.startsWith('study/')) hash.update(file).update(readFileSync(input));
+  hash.update(file).update(readFileSync(input));
   if (file.endsWith('.mjs') && spawnSync(process.execPath, ['--check', input.pathname], { stdio: 'inherit' }).status !== 0) process.exit(1);
 }
 await mkdir(new URL('src/', output), { recursive: true });
