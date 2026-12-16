@@ -165,8 +165,14 @@ function validWidget(widget) {
   if (!record(widget.params)) return false;
   const entries = Object.entries(widget.params);
   if (entries.length > 16) return false;
-  return entries.every(([k, v]) => typeof k === 'string' && k.length <= 32 &&
-    ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 128)));
+  const validParamValue = v =>
+    (typeof v === 'number' && Number.isFinite(v)) ||
+    typeof v === 'boolean' ||
+    (typeof v === 'string' && v.length <= 128) ||
+    (Array.isArray(v) && v.length <= 16 && v.every(item =>
+      (typeof item === 'number' && Number.isFinite(item)) ||
+      (Array.isArray(item) && item.length <= 16 && item.every(cell => typeof cell === 'number' && Number.isFinite(cell)))));
+  return entries.every(([k, v]) => typeof k === 'string' && k.length <= 32 && validParamValue(v));
 }
 
 
