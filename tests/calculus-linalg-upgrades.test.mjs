@@ -100,3 +100,38 @@ test('laplace unilateral step/delta shifts, scaling, dirac products, and user-fu
   const r = calculate({ source: 'heaviside(5)', variables: userFn.variables, settings: { mode: 'exact' } });
   assert.equal(format(r.result, 6), '15');
 });
+
+test('deSolve handles non-unit leading coeffs, phase shifts, mixed forcing, degenerate ODEs, symbolic guards, and inconsistent ICs', () => {
+  // Non-unit leading coefficients + repeated roots
+  assert.equal(format(evalCas("deSolve(2*y''+4*y'+2*y=0,x,y)"), 6), 'y=e^(-x)*(c1+c2*x)');
+  // Non-unit leading coeff with polynomial forcing + ICs
+  const polySol = format(evalCas("deSolve(3*y''+12*y=6*x and y(0)=1 and y'(0)=0,x,y)"), 6);
+  assert.equal(polySol, 'y=cos(2*x)+(-1/4)*sin(2*x)+(1/2)*x');
+
+  // Phase-shifted sinusoid forcing
+  const phaseSol = evalCas("deSolve(y''+y=sin(2*x+1) and y(0)=0 and y'(0)=0,x,y)");
+  // Verify numerically at x=0.5 that y'' + y - sin(2*x+1) == 0 via symbolic residual in deSolve (already verified), check y(0) == 0
+  const yRhs = phaseSol.right;
+  assert.ok(Math.abs(calculate({ source: `${format(yRhs, 12)} | x=0`, variables: {}, settings: { mode: 'approximate' } }).result.value) < 1e-10);
+
+  // Mixed forcing: x*exp(x) with resonant characteristic root r=1
+  assert.equal(format(evalCas("deSolve(y''-2*y'+y=x*exp(x),x,y)"), 6), 'y=e^x*(c1+c2*x)+e^x*(1/6)*x^3');
+
+  // Mixed forcing: exp(-x)*cos(x)
+  const expTrig = format(evalCas("deSolve(y''+2*y'+2*y=exp(-x)*cos(x),x,y)"), 6);
+  assert.ok(expTrig.includes('x') && expTrig.includes('sin(x)'));
+
+  // Degenerate 2nd-order ODE where y'' cancels out -> falls back to 1st-order
+  assert.equal(format(evalCas("deSolve(0*y''+2*y'+2*y=0,x,y)"), 6), 'y=e^(-x)*c1');
+
+  // Symbolic leading coefficient is NOT silently assumed nonzero
+  const symOut = format(evalCas("deSolve(a*y'+y=0,x,y)"), 6);
+  assert.ok(symOut.startsWith('when(a≠0,'), `Expected conditional when(a≠0,...), got: ${symOut}`);
+
+  // Inconsistent initial conditions throw
+  assert.throws(() => evalCas("deSolve(y''+y=0 and y(0)=1 and y(0)=2,x,y)"), /inconsistent/i);
+  assert.throws(() => evalCas("deSolve(y'=y and y(0)=1 and y(1)=5,x,y)"), /inconsistent/i);
+
+  // Bounded polynomial degree
+  assert.throws(() => evalCas("deSolve(y''+y=x^20,x,y)"), /forcing|supported/i);
+});
