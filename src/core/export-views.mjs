@@ -13,6 +13,7 @@ function exprToLatex(expr) {
     .replace(/\bpi\b/g, '\\pi ')
     .replace(/\binfinity\b/g, '\\infty ')
     .replace(/\bsqrt\(([^()]+)\)/g, '\\sqrt{$1}')
+    .replace(/\b(sin|cos|tan|csc|sec|cot|arcsin|arccos|arctan|sinh|cosh|tanh|ln|log|exp)\b/g, '\\$1')
     .replace(/\*/g, ' \\cdot ')
     .replace(/>=/g, '\\ge ')
     .replace(/<=/g, '\\le ')
@@ -56,10 +57,17 @@ export function exportNotesMarkdown(notes) {
   }).filter(Boolean).join('\n\n');
 }
 
+function formatHistoryOutput(item, digits) {
+  if (item.error) return `Error: ${item.error}`;
+  if (item.result) return format(item.result, digits);
+  if (Array.isArray(item.output) && item.output.length) return item.output.join('; ');
+  return '';
+}
+
 export function exportCalculatorMarkdown(history = [], digits = 6) {
   if (!history.length) return '';
   return history.map((item, idx) => {
-    const out = item.result ? format(item.result, digits) : '';
+    const out = formatHistoryOutput(item, digits);
     return `${idx + 1}. \`${item.source}\` → \`${out}\``;
   }).join('\n');
 }
@@ -88,7 +96,7 @@ export function exportCalculatorLatex(history = [], digits = 6, title = 'CAS Cal
   if (!history.length) return '';
   const items = history.map(item => {
     const src = exprToLatex(item.source ?? '');
-    const out = item.result ? exprToLatex(format(item.result, digits)) : '';
+    const out = exprToLatex(formatHistoryOutput(item, digits));
     return `  \\item \\(${src}\\) $\\longrightarrow$ \\(${out}\\)`;
   }).join('\n');
   return wrapLatexDocument(`\\begin{enumerate}\n${items}\n\\end{enumerate}`, title);
