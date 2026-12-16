@@ -1,3 +1,4 @@
+import { formatPrettyValue } from './pretty.mjs';
 import { format } from '../core/values.mjs';
 import { createStyler } from './format.mjs';
 
@@ -40,7 +41,7 @@ export function renderEntry(entry, session, styler = createStyler(false)) {
     }
   }
 
-  const rendered = session.latex ? formatValueAsLatex(text) : text;
+  const rendered = session.latex ? formatValueAsLatex(text) : (session.pretty ? formatPrettyValue(entry.result, session.digits) : text);
   lines.push(styler.green(rendered));
 
   if (entry.notice) {

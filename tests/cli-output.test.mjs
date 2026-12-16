@@ -21,3 +21,11 @@ test('renderEntry supports plain text, JSON, LaTeX, steps, and timing', () => {
 
   assert.equal(formatValueAsLatex('2*pi + sqrt(3)'), '2 \\cdot \\pi  + \\sqrt{3}');
 });
+
+test('renderEntry uses Unicode box formatting when pretty is enabled', () => {
+  const s = createCliSession({ pretty: true });
+  const e = evaluateInSession(s, '[1, 2; 3, 4]');
+  const out = renderEntry(e, s, createStyler(false));
+  assert.ok(out.includes('┌'));
+  assert.ok(out.includes('┘'));
+});
