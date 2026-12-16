@@ -69,3 +69,34 @@ test('deriveSteps covers limit, expand, completeSquare, det, trace, laplace, and
     assert.equal(steps.length, 3, 'Expected 3 steps for ' + expr);
   }
 });
+
+test('laplace unilateral step/delta shifts, scaling, dirac products, and user-function shadowing', () => {
+  // Negative shift: heaviside(t+2) == 1 on t >= 0
+  assert.equal(format(evalCas('laplace(heaviside(t+2), t, s)'), 6), '1/s');
+  assert.equal(format(evalCas('laplace(dirac(t+2), t, s)'), 6), '0');
+  assert.equal(format(evalCas('laplace(dirac(t), t, s)'), 6), '1');
+  assert.equal(format(evalCas('laplace(dirac(t-3), t, s)'), 6), 'exp(-3*s)');
+  // Scaled shift: dirac(2*t - 4) = (1/2)*dirac(t-2)
+  assert.equal(format(evalCas('laplace(dirac(2*t-4), t, s)'), 6), 'exp(-2*s)/2');
+  // Product with dirac: t^2 * dirac(t-3) -> 9*exp(-3*s)
+  assert.equal(format(evalCas('laplace(t^2*dirac(t-3), t, s)'), 6), '9*exp(-3*s)');
+  // Reject dirac * dirac
+  assert.throws(() => evalCas('laplace(dirac(t)*dirac(t-1), t, s)'), /Dirac delta/i);
+  // Complexity bound on frequency differentiation
+  assert.throws(() => evalCas('laplace(t^20*sin(t), t, s)'), /exceeds limit/i);
+
+  // Inverse Laplace: quadratic with zero/negative constant & time-delay exp(-a*s)
+  assert.equal(format(evalCas('iLaplace(1/(s-1)^2, s, t)'), 6), 't*exp(t)');
+  assert.equal(format(evalCas('iLaplace(1/(s^2+(-4)), s, t)'), 6), '(1/2)*sinh(2*t)');
+  // Forward / inverse round trips & exponential shift
+  assert.equal(format(evalCas('laplace(iLaplace(1/(s^2+9), s, t), t, s) | s=2'), 6), '1/13');
+  assert.equal(format(evalCas('iLaplace(laplace(exp(-2*t)*cos(3*t), t, s), s, t)'), 6), 'exp(-2*t)*cos(3*t)');
+  assert.equal(format(evalCas('laplace(sinh(2*t), t, s)'), 6), '2/(s^2-4)');
+  assert.equal(format(evalCas('iLaplace(exp(-2*s)/s^2, s, t)'), 6), 'heaviside(t-2)*(t-2)');
+  assert.throws(() => evalCas('iLaplace(exp(2*s)/s, s, t)'), /non-causal/i);
+
+  // User-defined heaviside is not shadowed
+  const userFn = calculate({ source: 'Define heaviside(x)=x+10', variables: {}, settings: { mode: 'exact' } });
+  const r = calculate({ source: 'heaviside(5)', variables: userFn.variables, settings: { mode: 'exact' } });
+  assert.equal(format(r.result, 6), '15');
+});

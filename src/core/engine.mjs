@@ -557,6 +557,7 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
   let sample = null;
   let sampleCount = 0;
   let sampleDepth = 0;
+  let transformDepth = 0;
   let symbolicSolve = false;
   let notice = '';
   let parameters = new Map();
@@ -1623,7 +1624,10 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
     if (name === 'laplace' || name === 'ilaplace') {
       const tSym = args[1], sSym = args[2];
       if (tSym?.type !== 'name' || sSym?.type !== 'name') throw new TypeError('Supply variable names for transform.');
-      const e = visit(args[0], new Set([...ignored, tSym.name, sSym.name]));
+      transformDepth++;
+      let e;
+      try { e = visit(args[0], new Set([...ignored, tSym.name, sSym.name])); }
+      finally { transformDepth--; }
       return name === 'laplace'
         ? laplaceTransform(e, tSym.name, sSym.name, settings)
         : inverseLaplaceTransform(e, tSym.name, sSym.name, settings);
@@ -2100,10 +2104,10 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
       case 'call': {
         const { name, args } = node;
         if (!own(commands, name)) {
-          if (ignored.size > 0 && (name === 'heaviside' || name === 'unitstep' || name === 'dirac') && args.length === 1) {
+          const fn = scope[name];
+          if (!fn && transformDepth > 0 && (name === 'heaviside' || name === 'unitstep' || name === 'dirac') && args.length === 1) {
             return { type: 'function', name, args: [visit(args[0], ignored)] };
           }
-          const fn = scope[name];
           if (fn?.type !== 'callable') throw new TypeError('Unknown command: ' + name + '.');
           if (args.length !== fn.params.length) throw new TypeError('Wrong number of arguments for ' + name + '.');
           const values = args.map(arg => visit(arg, ignored));
