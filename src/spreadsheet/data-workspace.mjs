@@ -18,6 +18,7 @@ function element(tag, attrs = {}, text) {
 }
 
 export function createSheet(root, update, quickGraph, graphBridge = null) {
+  const quickStatsBar = element('div', { class: 'sheet-quick-stats', 'aria-live': 'polite' });
   const note = element('output', { role: 'status' });
   const layout = element('div', { class: 'sheet-layout' });
   const scroller = element('div', { class: 'sheet-scroll' });
@@ -28,7 +29,20 @@ export function createSheet(root, update, quickGraph, graphBridge = null) {
   const dialog = element('dialog');
   const form = element('form');
   dialog.append(form);
-  root.append(layout, note, dialog);
+  root.append(layout, quickStatsBar, note, dialog);
+  table.addEventListener('focusin', event => { const col = event.target?.dataset?.key?.[0]; if (col) updateQuickStats(col); });
+  function updateQuickStats(colKey) {
+    const key = (colKey && /^[a-p]$/i.test(colKey)) ? colKey.toLowerCase() : (active?.dataset?.key?.[0] ?? selected[0] ?? 'a');
+    if (!values || !key) { quickStatsBar.textContent = ''; return; }
+    const stats = columnQuickStats(values, page, key);
+    const colLabel = key.toUpperCase();
+    if (!stats) {
+      quickStatsBar.textContent = `Col ${colLabel}: —`;
+      return;
+    }
+    const fmtNum = v => Number.isFinite(v) ? Number(v.toPrecision(settings?.digits ?? 6)).toString() : '—';
+    quickStatsBar.textContent = `Col ${colLabel} · n=${stats.count} · Σ=${fmtNum(stats.sum)} · x̄=${fmtNum(stats.mean)} · Med=${fmtNum(stats.median)} · min=${fmtNum(stats.min)} · max=${fmtNum(stats.max)}`;
+  }
   let sheet, values, settings, page, active, anchor, selected = [], selectedRow = 0, selectedRange = null, count = 24;
 
   function field(kind, key, label, value) {
@@ -67,6 +81,7 @@ export function createSheet(root, update, quickGraph, graphBridge = null) {
     const high = Math.max(anchor.charCodeAt(0), column.charCodeAt(0));
     selected = Array.from({ length: high - low + 1 }, (_, i) => String.fromCharCode(low + i));
     showSelection();
+    updateQuickStats(selected[0]);
   }
 
   function draw() {
@@ -124,7 +139,7 @@ export function createSheet(root, update, quickGraph, graphBridge = null) {
     active = focus && table.querySelector('[data-kind="' + focus.kind + '"][data-key="' + focus.key + '"]');
     if (refocus) active?.focus();
     extendViewport();
-    updateQuickStats(active?.dataset?.key?.[0] ?? selectedColumns()[0]);
+    updateQuickStats(active?.dataset?.key?.[0] ?? selected[0]);
   }
 
   function appendRows(start) {

@@ -217,9 +217,11 @@ export function evaluateSheets(problem, settings) {
   return { variables, read, errors, owners, analyze };
 }
 
-const median = values => {
-  const i = Math.floor(values.length / 2);
-  return values.length % 2 ? values[i] : values[i - 1] / 2 + values[i] / 2;
+export const median = values => {
+  if (!values || !values.length) return NaN;
+  const sorted = [...values].sort((a, b) => a - b);
+  const i = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[i] : sorted[i - 1] / 2 + sorted[i] / 2;
 };
 const scalar = value => numeric(value) && Number.isFinite(real(value)) ? real(value) :
   value?.type === 'string' ? value.value : null;
@@ -276,30 +278,43 @@ export function fitRegressionOverlay(kind, points) {
     const g1 = sorted.slice(0, n1);
     const g2 = sorted.slice(n1, n1 + n2);
     const g3 = sorted.slice(n1 + n2);
-    const med = arr => median([...arr].sort((a, b) => a - b));
-    const x1 = med(g1.map(p => p.x)), y1 = med(g1.map(p => p.y));
-    const x2 = med(g2.map(p => p.x)), y2 = med(g2.map(p => p.y));
-    const x3 = med(g3.map(p => p.x)), y3 = med(g3.map(p => p.y));
-    if (x3 === x1) return null;
+    if (!g1.length || !g2.length || !g3.length) return null;
+    const x1 = median(g1.map(p => p.x)), y1 = median(g1.map(p => p.y));
+    const x2 = median(g2.map(p => p.x)), y2 = median(g2.map(p => p.y));
+    const x3 = median(g3.map(p => p.x)), y3 = median(g3.map(p => p.y));
+    if (!Number.isFinite(x1) || !Number.isFinite(x3) || x3 === x1) return null;
     const m = (y3 - y1) / (x3 - x1);
     const b = ((y1 + y2 + y3) - m * (x1 + x2 + x3)) / 3;
     return { kind, fn: x => m * x + b, r2: NaN, label: `Med-Med: y = ${fmt(m)}x + ${fmt(b)}` };
   }
   if (kind === 'moving' && points.length >= 3) {
     const sorted = [...points].sort((a, b) => a.x - b.x);
-    const smoothed = sorted.map((p, i) => {
-      const lo = Math.max(0, i - 1), hi = Math.min(sorted.length - 1, i + 1);
+    // Aggregate duplicate x-values in ascending order before smoothing
+    const dedup = [];
+    for (const pt of sorted) {
+      const prev = dedup[dedup.length - 1];
+      if (prev && prev.x === pt.x) {
+        prev.sumY += pt.y;
+        prev.count += 1;
+      } else {
+        dedup.push({ x: pt.x, sumY: pt.y, count: 1 });
+      }
+    }
+    const base = dedup.map(d => ({ x: d.x, y: d.sumY / d.count }));
+    if (base.length < 2) return null;
+    const smoothed = base.map((p, i) => {
+      const lo = Math.max(0, i - 1), hi = Math.min(base.length - 1, i + 1);
       let sum = 0;
-      for (let k = lo; k <= hi; k++) sum += sorted[k].y;
+      for (let k = lo; k <= hi; k++) sum += base[k].y;
       return { x: p.x, y: sum / (hi - lo + 1) };
     });
     const fn = x => {
-      if (x <= smoothed[0].x) return smoothed[0].y;
-      if (x >= smoothed[smoothed.length - 1].x) return smoothed[smoothed.length - 1].y;
+      if (x < smoothed[0].x || x > smoothed[smoothed.length - 1].x) return NaN;
+      if (x === smoothed[0].x) return smoothed[0].y;
+      if (x === smoothed[smoothed.length - 1].x) return smoothed[smoothed.length - 1].y;
       for (let i = 0; i < smoothed.length - 1; i++) {
         const a = smoothed[i], b = smoothed[i + 1];
         if (x >= a.x && x <= b.x) {
-          if (b.x === a.x) return (a.y + b.y) / 2;
           return a.y + ((x - a.x) / (b.x - a.x)) * (b.y - a.y);
         }
       }
@@ -631,10 +646,18 @@ export function columnQuickStats(values, page, columnKey) {
   const col = values.read(page, columnKey.toLowerCase());
   if (!col || col.type !== 'list' || !col.items.length) return null;
   const nums = [];
+  let ignored = 0;
   for (const item of col.items) {
+    if (!item || item.type === 'void' || item.type === 'undef') {
+      ignored++;
+      continue;
+    }
     if (numeric(item)) {
       const v = real(item);
       if (Number.isFinite(v)) nums.push(v);
+      else ignored++;
+    } else {
+      ignored++;
     }
   }
   if (!nums.length) return null;
@@ -643,6 +666,7 @@ export function columnQuickStats(values, page, columnKey) {
   const count = nums.length;
   return {
     count,
+    ignored,
     sum,
     mean: sum / count,
     median: median(sorted),
