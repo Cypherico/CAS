@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-IMPORT = re.compile(r"^import \{ ([\w, ]+) \} from '([./a-z-]+\.mjs)';$", re.M)
-EXPORT = re.compile(r"^export (const|function) (\w+)", re.M)
+IMPORT = re.compile(r"^import\s*\{([\s\S]*?)\}\s*from\s*'([./a-z0-9-]+\.mjs)';$", re.M)
+EXPORT = re.compile(r"^export\s+((?:async\s+)?(?:const|let|function|class))\s+(\w+)", re.M)
 
 
 def bundle(entry, ending):
@@ -20,13 +20,15 @@ def bundle(entry, ending):
         source = (ROOT / 'src' / name).read_text()
 
         def resolve(match):
-            names, relative = match.groups()
+            raw_names, relative = match.groups()
+            symbols = [re.sub(r'\s+as\s+', ': ', part.strip()) for part in raw_names.split(',') if part.strip()]
+            names = ', '.join(symbols)
             dependency = posixpath.normpath(posixpath.join(posixpath.dirname(name), relative))
             compile_module(dependency)
-            if (name, dependency) == ('core/collections.mjs', 'core/values.mjs'):
+            if (name, dependency) in {('core/collections.mjs', 'core/values.mjs'), ('core/engine.mjs', 'core/program-runner.mjs')}:
                 # Both modules share arithmetic. Collections only calls these bindings after initialization.
                 return '\n'.join(f'const {symbol} = (...args) => load("{dependency}").{symbol}(...args);'
-                                 for symbol in names.split(', '))
+                                 for symbol in symbols)
             return f'const {{ {names} }} = load("{dependency}");'
 
         source = IMPORT.sub(resolve, source)
