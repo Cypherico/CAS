@@ -7,17 +7,17 @@ Reviewed the standard November Exam 2 papers from 2016 to 2026 and the 2026 Nort
 | 2016 | 53 | 48 | 62 | 5 |
 | 2017 | 55 | 49 | 56 | 6 |
 | 2018 | 59 | 58 | 72 | 1 |
-| 2019 | 57 | 53 | 62 | 4 |
+| 2019 | 57 | 54 | 63 | 3 |
 | 2020 | 59 | 56 | 68 | 3 |
 | 2021 | 57 | 56 | 67 | 1 |
 | 2022 | 58 | 54 | 56 | 4 |
-| 2023 | 58 | 53 | 53 | 5 |
+| 2023 | 58 | 55 | 55 | 3 |
 | 2024 | 63 | 60 | 73 | 3 |
 | 2025 | 55 | 52 | 72 | 3 |
-| **2016–2025** | **574** | **539** | **641** | **35** |
-| 2026 | 61 | 53 | 66 | 8 |
+| **2016–2025** | **574** | **542** | **644** | **32** |
+| 2026 | 61 | 53 | 70 | 8 |
 | 2026 NHT | 58 | 39 | 46 | 19 |
-| **Current total** | **693** | **631** | **753** | **62** |
+| **Current total** | **693** | **634** | **760** | **59** |
 
 An identifier counts as exercised when at least one expression derived from that part runs through the same calculator engine as the workbench. Some entries check a supporting calculation, verify a numeric specialization of a symbolic result, or use a documented hand transformation. Notes also account for interpreting diagrams, explaining a result, setting up a model, and the redacted part. The fixture labels identify those cases. The full suite also exercises graph analysis, editor, and calculator commands independently of the exam fixtures. [Exam fixtures](../../tests/fixtures) · [Test runner](../../tests/vcaa-exam2.test.mjs)
 
@@ -33,9 +33,9 @@ Each new record includes the expected workflow, its classification, and any manu
 
 | Paper | Full | Alternative | Partial | Unsupported | Calculator-independent |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 2026 standard | 21 | 25 | 7 | 0 | 8 |
+| 2026 standard | 21 | 26 | 6 | 0 | 8 |
 | 2026 NHT | 19 | 18 | 2 | 0 | 19 |
-| **Total** | **40** | **43** | **9** | **0** | **27** |
+| **Total** | **40** | **44** | **8** | **0** | **27** |
 
 - **Full** runs the natural calculator computation for the requested result.
 - **Alternative** obtains the complete calculation through a valid transformation, reformulation, or manual selection among computed branches.
@@ -43,7 +43,7 @@ Each new record includes the expected workflow, its classification, and any manu
 - **Unsupported** would apply when the calculator contributes no meaningful calculation to a calculator-relevant part.
 - **Calculator-independent** applies to reasoning about diagrams or algebraic structure where computation adds little.
 
-Of the 92 calculator-relevant 2026 identifiers, 83 have full or alternative calculator coverage. The 2016–2025 baseline uses the earlier exercise-or-notes metric. Its entries still need a consistent five-way workflow review before pooling coverage percentages across years. The 2026 labels use the official assessment guides. The documented TI workflow and independently derived exam calculations informed the entries. Physical TI output captures are unavailable for these specific fixtures. Local Chromium and WebKit runs also verified the four stationary times (standard B2(a)(ii)), both inverse-curve intersections and shaded area (standard B5(e)), and the binomial CDF menu with inclusive count bounds (NHT B3(b)(iv)). [2026 standard fixture](../../tests/fixtures/exam2-2026.mjs) · [2026 NHT fixture](../../tests/fixtures/exam2-2026-nht.mjs) · [TI CAS Reference Guide](https://education.ti.com/html/webhelp/EG_TINspireCode/EN/Subsystems/RG_NspireCAS_EN/Content/Splash_Page/Splash_EG_NspireCAS.htm)
+Of the 92 calculator-relevant 2026 identifiers, 84 have full or alternative calculator coverage. The 2016–2025 baseline uses the earlier exercise-or-notes metric. Its entries still need a consistent five-way workflow review before pooling coverage percentages across years. The 2026 labels use the official assessment guides. The documented TI workflow and independently derived exam calculations informed the entries. Physical TI output captures are unavailable for these specific fixtures. Local Chromium and WebKit runs also verified the four stationary times (standard B2(a)(ii)), both inverse-curve intersections and shaded area (standard B5(e)), and the binomial CDF menu with inclusive count bounds (NHT B3(b)(iv)). [2026 standard fixture](../../tests/fixtures/exam2-2026.mjs) · [2026 NHT fixture](../../tests/fixtures/exam2-2026-nht.mjs) · [TI CAS Reference Guide](https://education.ti.com/html/webhelp/EG_TINspireCode/EN/Subsystems/RG_NspireCAS_EN/Content/Splash_Page/Splash_EG_NspireCAS.htm)
 
 ## Fixed workflows
 
@@ -57,6 +57,8 @@ Of the 92 calculator-relevant 2026 identifiers, 83 have full or alternative calc
 | 2020 B3(c), B4(e)(iii) | Numerically solve a distribution equation for an unknown parameter and an equation containing integrals with moving bounds. |
 | 2020 B5(d)(ii) | Resolve a chained rational inequality with three irrational cubic endpoints in automatic mode. Keep the pole exclusions and endpoint inclusivity. |
 | 2022 B4(a), 2024 A1 | Evaluate one-sided limits at real logarithmic domain boundaries, including positive and negative infinity. |
+| 2019 B1(b)(iii), 2023 A14, B1(b–d), B3(g) | Find the exact threshold for a vertical shift, count all tangents through the given intercept, compute both stationary coordinates and all three cubic intersections, and check both repeated-root cases. Solve for the relevant values and apply the stated domain or interpret the result where the paper requires an explanation. |
+| 2023 A20 | Use exact inverse-trig boundaries for the reciprocal radical in the common composition domain. Apply the log restriction and select the largest surviving component. |
 | 2023 B4(i) | Integrate the full trigonometric density for the exact mean using an affine square-root substitution and integration by parts. The exact result can retain unevaluated elementary operations. |
 | 2023 B5(c), 2024 A5 | Find both bounded roots of an exponential curve against a line and recover an extremum near the finite edge of an unbounded search. |
 | 2025 B4(e)(ii), B4(f)(i–ii), B4(g)(i–ii) | Compute the tangent after a Newton step, obtain the symbolic tangent at an arbitrary point, and solve the full derivative equation for the intercept extrema. For cubic contact, recover the scaled coefficients from a linear system and use the returned list directly in the area calculation. |

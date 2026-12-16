@@ -23,3 +23,7 @@ Baseline: English student/teacher desktop guidebooks 6.4; CX II handheld guidebo
 
 ## Done
 All audited source topics are mapped to tested features or explicitly justified out-of-scope items; all required features are implemented and verified, all blockers/limitations reported. A blocked required item prevents a full-parity claim. Student can follow unmodified TI tutorials across applications, mix keypad and PC keyboard, save/reopen work, and obtain correct exact/approximate results. Release gates in `plan.md` are mandatory.
+
+## Deployment
+
+After relevant checks pass, deploy completed Study CAS changes directly to the live GitHub Pages site and verify the published revision.

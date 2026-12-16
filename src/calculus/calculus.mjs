@@ -1,7 +1,8 @@
 import { approximate, exact, integer, numeric, real } from '../core/numbers.mjs';
 import { angleScale } from './numeric-functions.mjs';
-import { combine, constant, infinitySign, isInfinity, list, one, operation, squareRoot, symbol, truth, undefValue, zero } from '../core/values.mjs';
+import { decidesBoolean, collectExactSum, combine, constant, infinitySign, isInfinity, list, one, operation, squareRoot, symbol, truth, undefValue, zero } from '../core/values.mjs';
 import { matrix } from '../core/collections.mjs';
+import { rationalLimitAtInfinity, rationalSideSign } from '../algebra/polynomial.mjs';
 import { numericalSolve } from '../algebra/numerical-solver.mjs';
 
 const zeroVal = exact(0n), oneVal = exact(1n), twoVal = exact(2n), minusOne = exact(-1n);
@@ -21,7 +22,13 @@ export function substituteValue(expr, varName, replacement) {
   if (!expr) return expr;
   if (expr.type === 'symbol') return expr.name === varName ? replacement : expr;
   if (expr.type === 'operation') {
+    if (expr.op === '|') {
+      const condition = substituteValue(expr.right, varName, replacement);
+      if (condition.type === 'boolean' && !condition.value) return undefValue();
+      return combine('|', substituteValue(expr.left, varName, replacement), condition);
+    }
     const left = expr.left === undefined ? undefined : substituteValue(expr.left, varName, replacement);
+    if (decidesBoolean(expr.op, left)) return left;
     const right = substituteValue(expr.right, varName, replacement);
     if (expr.op === 'not') return operation('not', undefined, right);
     if (expr.op === 'and' || expr.op === 'or') {
@@ -131,24 +138,51 @@ function piecewisePartition(node, variable) {
   };
 }
 
-function selectPiecewise(node, variable, at, side) {
+function selectPiecewise(node, variable, at, side, limitSettings) {
   if (node.type === 'function' && node.name === 'piecewise') {
     const partition = piecewisePartition(node, variable);
     if (!partition) return null;
     const branch = partition.at(at, side);
-    return branch ? selectPiecewise(branch, variable, at, side) : undefValue();
+    return branch ? selectPiecewise(branch, variable, at, side, limitSettings) : undefValue();
   }
   if (node.type === 'operation') {
-    const left = node.left && selectPiecewise(node.left, variable, at, side);
-    const right = selectPiecewise(node.right, variable, at, side);
+    const left = node.left && selectPiecewise(node.left, variable, at, side, limitSettings);
+    const right = selectPiecewise(node.right, variable, at, side, limitSettings);
     if (right === null || left === null) return null;
     if (left === node.left && right === node.right) return node;
     if (left?.type === 'undef' || right?.type === 'undef') return undefValue();
     return operation(node.op, left, right);
   }
   if (node.type === 'function') {
-    const args = node.args.map(arg => selectPiecewise(arg, variable, at, side));
+    const args = node.args.map(arg => selectPiecewise(arg, variable, at, side, limitSettings));
     if (args.includes(null)) return null;
+    if (args.some(arg => arg.type === 'undef')) return undefValue();
+    const steps = ['int', 'floor', 'ceiling', 'ipart', 'fpart', 'sign'];
+    if (limitSettings && args.length === 1 && containsSymbol(args[0], variable) &&
+        (steps.includes(node.name) || node.name === 'sqrt' && limitSettings.complex !== 'rectangular')) {
+      let center;
+      try { center = substituteValue(args[0], variable, at); }
+      catch (error) { if (!(error instanceof RangeError)) throw error; }
+      if (node.name === 'sqrt' || node.name === 'sign') {
+        if (!numeric(center) && node.name === 'sign') return null;
+        if (zero(center)) {
+          const sign = rationalSideSign(args[0], symbol(variable), at, side);
+          if (sign === null) return null;
+          return node.name === 'sign' ? exact(BigInt(sign)) : sign < 0 ? undefValue() : node;
+        }
+      } else if (!numeric(center)) return null;
+      else if (center.type === 'exact' && center.d === '1') {
+        const offset = combine('-', args[0], center);
+        const sign = rationalSideSign(offset, symbol(variable), at, side);
+        if (sign === null) return null;
+        const n = BigInt(center.n);
+        const shift = (node.name === 'int' || node.name === 'floor') && sign < 0 ? -1n
+          : node.name === 'ceiling' && sign > 0 ? 1n
+          : ['ipart', 'fpart'].includes(node.name) && n * BigInt(sign) < 0n ? BigInt(sign) : 0n;
+        const rounded = exact(n + shift);
+        return node.name === 'fpart' ? combine('-', args[0], rounded) : rounded;
+      } else if (Number.isInteger(real(center))) return null;
+    }
     return args.every((arg, i) => arg === node.args[i]) ? node : { ...node, args };
   }
   return node;
@@ -323,7 +357,7 @@ export function diffExpr(expr, varName, order = 1, settings = {}, resolve = valu
   return current;
 }
 
-function matchLinear(node, varName) {
+export function matchLinear(node, varName) {
   // Returns { a, b } for a*x + b where a, b don't depend on varName, or null.
   if (!containsSymbol(node, varName)) return { a: zeroVal, b: node };
   if (node.type === 'symbol' && node.name === varName) return { a: oneVal, b: zeroVal };
@@ -341,6 +375,32 @@ function matchLinear(node, varName) {
     }
   }
   return null;
+}
+
+// Integrate a reciprocal affine term when its two endpoint denominators
+// share a symbolic factor. Their ratio is constant on either side of the pole.
+export function scaledReciprocalIntegral(expr, variable, lower, upper) {
+  if (expr.op !== '/' || containsSymbol(expr.left, variable)) return null;
+  const line = matchLinear(expr.right, variable);
+  if (!line || !numeric(line.a) || zero(line.a)) return null;
+  const at = endpoint => collectExactSum(combine('+', combine('*', line.a, endpoint), line.b));
+  const split = value => value.op === '*' && numeric(value.left) ? [value.left, value.right] : [oneVal, value];
+  const from = at(lower), to = at(upper);
+  const [startScale, start] = split(from), [endScale, end] = split(to);
+  const concrete = numeric(from) && numeric(to);
+  if (!concrete && (numeric(start) || JSON.stringify(start) !== JSON.stringify(end))) return null;
+  if (concrete && (zero(from) || zero(to))) {
+    if (zero(from) && zero(to)) return undefValue();
+    throw new RangeError('Integral has a pole at an endpoint.');
+  }
+  const ratio = concrete ? combine('/', to, from) : combine('/', endScale, startScale);
+  if (real(ratio) <= 0) throw new RangeError('Integral crosses a pole.');
+  const reversed = real(ratio) < 1;
+  const coefficient = combine('/', reversed ? neg(expr.left) : expr.left, line.a);
+  const argument = reversed ? combine('/', oneVal, ratio) : ratio;
+  const logarithm = one(argument) ? zeroVal : { type: 'function', name: 'ln', args: [argument] };
+  const value = combine('*', coefficient, logarithm);
+  return concrete ? value : combine('|', value, combine('≠', start, zeroVal));
 }
 
 export function antiderivative(expr, varName, settings = {}) {
@@ -673,32 +733,34 @@ export function numericalIntegrate(fn, lower, upper, tol = 1e-8, maxDepth = 16, 
   if (Number.isNaN(lower) || Number.isNaN(upper) || !Number.isFinite(tol) || tol <= 0) {
     throw new RangeError('Use valid integral bounds and a positive tolerance.');
   }
-  if (lower === upper) return { value: 0, warning: false };
+  if (lower === upper) {
+    if (!Number.isFinite(lower)) throw new RangeError('Equal infinite integration bounds are undefined.');
+    return { value: 0, warning: false };
+  }
   if (lower > upper) {
     const rev = numericalIntegrate(fn, upper, lower, tol, maxDepth, smoothEndpoints);
     return { value: -rev.value, warning: rev.warning };
   }
-  // Transform improper integrals onto [-1, 1] or [0, 1]
-  let integrand = fn, a = lower, b = upper;
+  // An improper integral over the real line requires both tails to converge
+  // separately. A symmetric quadrature can silently return a principal value.
   if (!Number.isFinite(lower) && !Number.isFinite(upper)) {
-    a = -1 + 1e-12; b = 1 - 1e-12;
-    integrand = t => {
-      const denom = 1 - t * t;
-      return fn(t / denom) * (1 + t * t) / (denom * denom);
-    };
-  } else if (!Number.isFinite(upper)) {
-    a = 0; b = 1 - 1e-12;
-    integrand = t => {
-      const denom = 1 - t;
-      return fn(lower + t / denom) / (denom * denom);
-    };
-  } else if (!Number.isFinite(lower)) {
-    a = 0; b = 1 - 1e-12;
+    const left = numericalIntegrate(fn, lower, 0, tol / 2, maxDepth);
+    const right = numericalIntegrate(fn, 0, upper, tol / 2, maxDepth);
+    const value = left.value + right.value;
+    return { value, warning: left.warning || right.warning || !Number.isFinite(value) };
+  }
+  let integrand = fn, a = lower, b = upper;
+  if (!Number.isFinite(lower) || !Number.isFinite(upper)) {
+    a = 0;
+    b = 1;
+    // Gauss–Kronrod nodes lie strictly inside each panel.
     integrand = t => {
       const denom = 1 - t;
-      return fn(upper - t / denom) / (denom * denom);
+      const distance = t / denom;
+      return fn(Number.isFinite(lower) ? lower + distance : upper - distance) / (denom * denom);
     };
   }
+  let absoluteTolerance = Number.isFinite(lower) && Number.isFinite(upper) ? 1e-12 : null;
   const stack = [[a, b, 0]];
   let total = 0, totalErr = 0, warning = false, steps = 0;
   while (stack.length) {
@@ -714,7 +776,8 @@ export function numericalIntegrate(fn, lower, upper, tol = 1e-8, maxDepth = 16, 
       }
       continue;
     }
-    const target = Math.max(tol * Math.abs(quad.result), 1e-12);
+    absoluteTolerance ??= Math.abs(quad.result) * tol / 100;
+    const target = Math.max(tol * Math.abs(quad.result), absoluteTolerance, Number.MIN_VALUE);
     if (quad.err <= target || depth >= maxDepth || Math.abs(hi - lo) <= 1e-13 * Math.max(1, Math.abs(lo))) {
       total += quad.result;
       totalErr += quad.err;
@@ -745,6 +808,22 @@ export function limitExpr(expr, varName, point, dir = 0, evalFn, settings = {}) 
   const atNegInf = point.type === 'operation' && point.op === '*' && numeric(point.left) && real(point.left) < 0 && point.right.type === 'constant' && point.right.name === 'infinity';
   if (!containsSymbol(expr, varName)) return expr;
 
+  // Translation by a finite real parameter commutes with a limit, including
+  // a one-sided infinite limit. A rational parameter expression may itself
+  // be undefined, so restrict this rule to known finite shifts.
+  if (['+', '-'].includes(expr.op) && settings.complex !== 'rectangular') {
+    const finiteShift = node => numeric(node) || node.type === 'symbol' && node.name !== varName;
+    const leftShift = finiteShift(expr.left), rightShift = finiteShift(expr.right);
+    if (leftShift || rightShift) {
+      const moving = leftShift ? expr.right : expr.left;
+      const value = limitExpr(moving, varName, point, dir, evalFn, settings);
+      if (value.type === 'undef') return value;
+      if (isInfinity(value)) return leftShift && expr.op === '-' ? neg(value) : value;
+      if (value.name === 'limit') return { ...value, args: [expr, ...value.args.slice(1)] };
+      return leftShift ? combine(expr.op, expr.left, value) : combine(expr.op, value, expr.right);
+    }
+  }
+
   const evalAt = val => {
     try {
       return evalFn(substituteValue(expr, varName, val));
@@ -755,49 +834,62 @@ export function limitExpr(expr, varName, point, dir = 0, evalFn, settings = {}) 
 
   if (atInf || atNegInf) {
     const sign = atNegInf ? -1 : 1;
-    // Try evaluating at large magnitude probes numerically and checking rational degrees
-    if (expr.type === 'operation' && expr.op === '/') {
-      const numProbe = [1e3, 1e4].map(m => {
-        try { return real(evalFn(substituteValue(expr.left, varName, approximate(sign * m)))); } catch { return NaN; }
-      });
-      const denProbe = [1e3, 1e4].map(m => {
-        try { return real(evalFn(substituteValue(expr.right, varName, approximate(sign * m)))); } catch { return NaN; }
-      });
-      if (numProbe.every(Number.isFinite) && denProbe.every(Number.isFinite) && denProbe[1] !== 0) {
-        const r1 = numProbe[0] / denProbe[0], r2 = numProbe[1] / denProbe[1];
-        if (Math.abs(r2) < 1e-9 && Math.abs(r2) < Math.abs(r1) * 0.2) return zeroVal;
-        if (Math.abs(r2) > 1e6 && Math.abs(r2) > Math.abs(r1) * 5) {
-          return r2 > 0 ? constant('infinity') : operation('*', minusOne, constant('infinity'));
+    // Sampling even very distant points cannot distinguish an asymptote
+    // from slow growth or an oscillation sampled at the same phase.
+    function tail(node) {
+      if (!containsSymbol(node, varName)) return node;
+      const rational = rationalLimitAtInfinity(node, symbol(varName), sign);
+      if (rational) return rational;
+      if (node.type === 'function') {
+        if (node.args.length !== 1) return null;
+        const arg = tail(node.args[0]);
+        if (!arg) return null;
+        if (isInfinity(arg)) {
+          if (node.name === 'exp') return infinitySign(arg) < 0 ? zeroVal : constant('infinity');
+          if (['ln', 'sqrt'].includes(node.name) && infinitySign(arg) > 0) return constant('infinity');
+        } else if (numeric(arg) && ['exp', 'sin', 'cos', 'ln', 'sqrt'].includes(node.name)) {
+          if (['ln', 'sqrt'].includes(node.name) && real(arg) <= 0) return null;
+          return evalFn({ ...node, args: [arg] });
         }
+        return null;
       }
+      if (node.type !== 'operation' || !['+', '-', '*', '/', '^'].includes(node.op)) return null;
+      const left = tail(node.left), right = tail(node.right);
+      const boundedWave = child => ['sin', 'cos'].includes(child.name) &&
+        child.type === 'function' && Boolean(tail(child.args[0]));
+      if (node.op === '*' && (zero(left) && boundedWave(node.right) || zero(right) && boundedWave(node.left))) return zeroVal;
+      if (!left || !right) return null;
+      if (node.op === '/' && zero(right)) return null;
+      if (node.op === '^') {
+        if (one(left) && isInfinity(right)) {
+          // log(b)/(b-1) tends to 1 as b tends to 1. Rational degree
+          // comparison can prove the exponent limit without sampling b^p.
+          const product = combine('*', node.right, combine('-', node.left, oneVal));
+          const rate = rationalLimitAtInfinity(product, symbol(varName), sign);
+          if (!rate) return null;
+          if (isInfinity(rate)) return infinitySign(rate) > 0 ? constant('infinity') : zeroVal;
+          return zero(rate) ? oneVal : one(rate) ? constant('e') : combine('^', constant('e'), rate);
+        }
+        // Only a fixed positive base different from one supports direct
+        // exponent-limit substitution (in particular, avoid the 1^∞ form).
+        if (containsSymbol(node.left, varName) || !numeric(left) && left.name !== 'e') return null;
+        const base = left.name === 'e' ? Math.E : real(left);
+        if (!(base > 0) || base === 1) return null;
+        if (isInfinity(right)) return (base > 1) === (infinitySign(right) > 0) ? constant('infinity') : zeroVal;
+      }
+      const result = combine(node.op, left, right);
+      return result.type === 'undef' ? null : result;
     }
-    // Check L'Hopital on quotient or direct probe at large x
-    const samples = [1e4, 1e5, 1e6].map(m => {
-      try {
-        const v = evalFn(substituteValue(expr, varName, approximate(sign * m)));
-        return numeric(v) ? real(v) : NaN;
-      } catch { return NaN; }
-    });
-    if (samples.every(Number.isFinite)) {
-      const [s1, s2, s3] = samples;
-      if (Math.abs(s3 - s2) <= 1e-8 * Math.max(1, Math.abs(s3)) && Math.abs(s3 - s2) < Math.abs(s2 - s1) * 0.5 + 1e-13) {
-        if (Math.abs(s3) < 1e-10) return zeroVal;
-        if (Math.abs(s3 - Math.E) < 1e-5 && expr.type === 'operation' && expr.op === '^') return constant('e');
-        if (Math.abs(s3 - Math.round(s3)) < 1e-9) return exact(BigInt(Math.round(s3)));
-        return approximate(s3);
-      }
-      if (Math.abs(s3) > Math.abs(s2) * 2 && Math.abs(s2) > Math.abs(s1) * 2 && Math.abs(s3) > 100) {
-        return s3 > 0 ? constant('infinity') : operation('*', minusOne, constant('infinity'));
-      }
-    }
+    const candidate = tail(expr);
+    if (candidate) return candidate;
     return { type: 'function', name: 'limit', args: [expr, symbol(varName), point] };
   }
 
   // Select branches throughout the expression tree before substituting.
   const numericPoint = numeric(point) ? point : evalFn(point);
   if (numeric(numericPoint)) {
-    const a = selectPiecewise(expr, varName, numericPoint, -1), b = selectPiecewise(expr, varName, numericPoint, 1);
-    if (a !== expr || b !== expr) {
+    const a = selectPiecewise(expr, varName, numericPoint, -1, settings), b = selectPiecewise(expr, varName, numericPoint, 1, settings);
+    if (dir ? (dir < 0 ? a : b) !== expr : a !== expr || b !== expr) {
       const evaluateConstant = branch => {
         try { return substituteValue(branch, varName, point); }
         catch (error) { if (error instanceof RangeError) return undefValue(); throw error; }
@@ -1081,6 +1173,7 @@ export function numericalExtrema(findMax, fn, lower = -Infinity, upper = Infinit
     return y;
   });
   const golden = (a, b) => {
+    const span = b - a;
     const phi = (Math.sqrt(5) - 1) / 2;
     let c = b - phi * (b - a), d = a + phi * (b - a);
     let fc = obj(c), fd = obj(d);
@@ -1089,8 +1182,24 @@ export function numericalExtrema(findMax, fn, lower = -Infinity, upper = Infinit
       else { a = c; c = d; fc = fd; d = a + phi * (b - a); fd = obj(d); }
       if (Math.abs(b - a) <= 1e-12 * Math.max(1, Math.abs(a))) break;
     }
-    const x = 0.5 * (a + b);
-    return { x, y: obj(x) };
+    const x = a / 2 + b / 2;
+    const y = obj(x);
+    // Tied ordinates near a smooth turning point can displace a golden
+    // search by sqrt(machine epsilon). Check local quadratic fits at two
+    // scales before accepting a displacement inside the original basin.
+    function vertex(h) {
+      const l = obj(x - h) - y, r = obj(x + h) - y;
+      if (!(l > 0 && r > 0)) return NaN;
+      return x + h / 2 * ((l - r) / (l + r));
+    }
+    const h = Math.min(span / 1000, (x - lower) / 2, (upper - x) / 2);
+    const wide = vertex(h), narrow = vertex(h / 2);
+    if (Math.abs(wide - narrow) < h / 100 && Math.abs(narrow - x) < h / 100) {
+      const refined = narrow + (narrow - wide) / 3;
+      const value = obj(refined);
+      if (value <= y + 4 * Number.EPSILON * Math.abs(y)) return { x: refined, y: value };
+    }
+    return { x, y };
   };
   for (let i = 1; i < grid.length - 1; i++) {
     if (ys[i] <= ys[i - 1] && ys[i] <= ys[i + 1]) {

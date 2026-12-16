@@ -3,17 +3,25 @@ import { readFile } from 'node:fs/promises';
 
 const root = new URL('../' + (process.argv.includes('--dist') ? 'dist/' : ''), import.meta.url);
 const port = Number(process.env.PORT || 4173);
-const types = { html: 'text/html', mjs: 'text/javascript', css: 'text/css', js: 'text/javascript' };
+const types = {
+  html: 'text/html; charset=utf-8', mjs: 'text/javascript; charset=utf-8',
+  css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8',
+  txt: 'text/plain; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2',
+};
 createServer(async (request, response) => {
   const path = new URL(request.url, 'http://localhost').pathname;
-  if (!/^\/(?:index\.html|workbench\.css|offline\.js|src\/(?:[a-z-]+\/)*[a-z-]+\.mjs)?$/.test(path)) {
+  if (path === '/study') {
+    response.writeHead(308, { Location: '/study/' }).end();
+    return;
+  }
+  if (!/^\/(?:index\.html|workbench\.css|offline\.js|study\/(?:[a-zA-Z-]+\.(?:html|css|mjs|svg|png|woff2|txt))?|src\/(?:[a-z-]+\/)*[a-z-]+\.mjs)?$/.test(path)) {
     response.writeHead(404).end();
     return;
   }
-  const file = path === '/' ? 'index.html' : path.slice(1);
+  const file = path.slice(1) + (path.endsWith('/') ? 'index.html' : '');
   try {
     const bytes = await readFile(new URL(file, root));
-    response.writeHead(200, { 'Content-Type': types[file.split('.').pop()] + '; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' }).end(bytes);
+    response.writeHead(200, { 'Content-Type': types[file.split('.').pop()], 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' }).end(bytes);
   } catch {
     response.writeHead(404).end();
   }

@@ -18,19 +18,24 @@ check('A10','Solve a continuous quantile','nSolve((x-1)^2/40=0.35,x,1,6)',1+Math
 check('A11','Product rule at a point','3*8+(-7)*2',10);
 check('A12','Maximum expected value over a parameter range','fMax(2-7*k-3*k^2,k,0,1/5)','k=0','Evaluate the mean at the maximizing input.');
 check('A13','Three fixed Newton iterations','define step(u)=u-(u^3+3*u-3)/(3*u^2+3):step(step(step(1)))',0.8177316820385685);
-check('A14','Count tangents through a fixed intercept','define f(x)=x*(3*x-1)*(x+3)*(x+1):d(f(x),x)*(1/3-x)+f(x)|x=1/3',0,'The tangent condition needs a repeated-root check; the command here checks the tangent at the intercept.');
+check('A14','Count tangents through a fixed intercept','define f(x)=x*(3*x-1)*(x+3)*(x+1):dim(zeros(d(f(x),x)*(1/3-x)+f(x),x))','3','The repeated contact at the positive intercept counts as one tangent.');
 check('A15','Compare two normal density peaks','normPdf(80,80,10)/normPdf(100,100,20)',2,'Use the mean and the peak heights to match the diagram.');
 check('A16','Quotient of product functions','factor((x-1)^2,x)','(x-1)^2','The common constant and one factor are cancelled by hand.');
 reasoning('A17','Cylinder net and volume','Read dimensions from the provided net to determine the volume expression.');
 check('A18','Count periodic local minima','solve(sin(2*x)=-1,x)|-2*pi<=x<=2*pi','x=(-5/4)*pi or x=(-1/4)*pi or x=(3/4)*pi or x=(7/4)*pi','Verifies one positive integer instance. A general count requires a period argument.');
 check('A19','Opposite-sign quadratic roots','solve(4*k^2-9/4<0,k)','k>-3/4 and k<3/4');
-reasoning('A20','Common interval of two compositions','Find and compare the connected intervals after applying both domain restrictions.');
+check('A20','Boundaries of the common composition domain','solve(sin(x)=-1/sqrt(2),x)|-pi<=x<5',
+  'x=(-3/4)*pi or x=(-1/4)*pi or x=(5/4)*pi',
+  'Use the sine period and the log input condition x>−1/√2. The surviving component (−1/√2,5π/4) contains zero and is the largest interval.');
 check('B1a','Cubic intercepts','zeros(x*(x-2)*(x+1),x)','{-1, 0, 2}');
-check('B1b','Stationary abscissas','nSolve(d(x*(x-2)*(x+1),x)=0,x,-1,0)',(1-Math.sqrt(7))/3,'Solve again on a positive interval and substitute both x-values to obtain coordinates.');
-check('B1ci','Line and cubic intersections','nSolve(x*(x-2)*(x+1)=x-2,x,-2,-1)',(-1-Math.sqrt(5))/2,'The other roots are (−1+√5)/2 and 2.');
+check('B1b','Both stationary coordinates','define f(x)=x*(x-2)*(x+1):zeros(d(f(x),x),x)→z:{{round(z[1],6),round(f(z[1]),6)},{round(z[2],6),round(f(z[2]),6)}}',
+  '{{-0.548584, 0.63113}, {1.21525, -2.112612}}', 'The calculator can leave the coordinates exact by omitting round.');
+check('B1ci','Line and cubic intersections','solve(x*(x-2)*(x+1)=x-2,x)','x=(-1-sqrt(5))/2 or x=(sqrt(5)-1)/2 or x=2');
 reasoning('B1cii','Write definite integrals for bounded regions','The task asks for signed setup and correct ordering of the region bounds.');
 check('B1ciii','Evaluate total bounded area','nInt(abs(x*(x-2)*(x+1)-(x-2)),x,(-1-sqrt(5))/2,(-1+sqrt(5))/2)+nInt(abs(x*(x-2)*(x+1)-(x-2)),x,(-1+sqrt(5))/2,2)',5.946045763020176);
-check('B1d','Repeated roots after a vertical shift','nSolve(d(x*(x-2)*(x+1),x)=0,x,1,2)',(1+Math.sqrt(7))/3,'Determine the repeated root from the stationary point, then match the quadratic coefficient to obtain a.');
+check('B1d','Both repeated-root cases after a vertical shift','define f(x)=x*(x-2)*(x+1):zeros(d(f(x),x),x)→b:{1-2*b[1],b[1],1-2*b[2],b[2]}',
+  '{1-(1/3)*(2-2*sqrt(7)), (2-2*sqrt(7))/6, 1-(1/3)*(2+2*sqrt(7)), (2+2*sqrt(7))/6}',
+  'Each derivative zero gives b for a suitable vertical shift. Compare the quadratic coefficient to obtain a=1−2b.');
 check('B2a','Angular rate and centre height','{2*pi/30,15+60}','{(1/15)*pi, 75}');
 check('B2b','Average sinusoidal height','nInt(75-60*cos(pi*t/15),t,0,7.5)/7.5',75-120/Math.PI);
 check('B2c','Average rate over a quarter rotation','(75-15)/7.5',8);
@@ -44,7 +49,8 @@ check('B3cii','Tangent through the origin','nSolve(a*ln(2)*2^a=2^a+5,a,2,3)',2.6
 check('B3d','Exponential-minus-quadratic inflection','nSolve(ln(2)^2*2^x-2=0,x,1,3)',Math.log2(2/Math.log(2)**2));
 check('B3e','Bounded interval of negative derivative','nSolve(ln(2)*2^x-2*x=0,x,0,1)',0.4850896367285635,'Find the second zero in (3,4) and test the intervening interval.');
 check('B3f','Newton iterates for exponential-minus-quadratic','define step(u)=u-(2^u-u^2)/(ln(2)*2^u-2*u):step(step(step(0)))',-0.7734702256634284,'Evaluate each intermediate iterate if a table is required.');
-reasoning('B3g','Reject zero derivative in Newton’s method','Explain the zero denominator in the update formula.');
+check('B3g','Reject zero derivative in Newton’s method','d(2^x-x^2,x)','2^x*ln(2)-2*x',
+  'The supplied equation sets this denominator to zero in the Newton update. Explain why an iteration is then undefined.');
 check('B3h','Tangency in an exponential family','nSolve(ln(n)=1,n,2,3)',Math.E,'The stationary candidate with equal powers follows from n raised to n on both sides.');
 check('B4a','Upper normal probability','normCdf(6.8,infinity,6.7,0.1)',0.15865525393145707);
 check('B4b','Ninetieth percentile of a normal model','invNorm(0.9,6.7,0.1)',6.82815515655446);

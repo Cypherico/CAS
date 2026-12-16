@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSession, problemOf, pageOf, reduce } from '../src/core/session.mjs';
+import { createSession, documentForFile, problemOf, pageOf, reduce } from '../src/core/session.mjs';
 import { calculate } from '../src/core/engine.mjs';
 import { decodeDocument, decodeRecovery, encodeDocument, encodeRecovery } from '../src/core/documents.mjs';
 import { format } from '../src/core/values.mjs';
@@ -143,4 +143,79 @@ test('shared insertion replaces a selection and selects the first template field
   assert.equal(state.input.slice(state.start, state.end), '□');
   state = act(state, 'insert', { text: '1', offset: 1 });
   assert.equal(state.input, '2+(1)/(□)');
+});
+
+test('accepted symbolic int and many-branch piecewise survive reopening and recovery', () => {
+  const rules = Array.from({ length: 9 }, (_, i) => i + ',x<' + i).join(',');
+  const state = enter(enter(createSession(), 'int(x)→a'), 'piecewise(' + rules + ',9)→b');
+  for (const doc of [decodeDocument(encodeDocument(state.document)), decodeRecovery(encodeRecovery(state)).document]) {
+    assert.deepEqual(doc.problems[0], state.document.problems[0]);
+    assert.equal(format(calculate({ source: 'a|x=-3/2', variables: doc.problems[0].variables }).result), '-2');
+  }
+});
+
+test('switching pages preserves both drafts, selection, and the foreground edit on export', () => {
+  const edit = (state, input, start, end = start) => act(state, 'input', { input, start, end });
+  let state = edit(createSession(), 'integral(□,x)', 9, 10);
+  state = act(state, 'addPage');
+  assert.equal(state.input, '');
+  state = edit(state, '3+', 2);
+  state = act(state, 'page', { problem: 0, page: 0 });
+  assert.deepEqual([state.input, state.start, state.end], ['integral(□,x)', 9, 10]);
+  state = edit(state, 'integral(x,x)', 10);
+  const reopened = createSession(decodeDocument(encodeDocument(documentForFile(state))));
+  assert.deepEqual([reopened.input, reopened.start, reopened.end], ['integral(x,x)', 10, 10]);
+  state = act(reopened, 'page', { problem: 0, page: 1 });
+  assert.equal(state.input, '3+');
+  state = act(state, 'scratch');
+  assert.equal(state.input, '');
+  state = edit(state, '77-', 3);
+  const exported = documentForFile(state);
+  assert.equal(exported.problems[0].pages[1].draft.input, '3+');
+  assert.ok(!encodeDocument(exported).includes('77-'));
+  state = act(state, 'scratch');
+  assert.equal(state.input, '3+');
+  state = edit(state, '', 0);
+  state = act(state, 'addProblem');
+  state = act(state, 'page', { problem: 0, page: 1 });
+  assert.equal(state.input, '');
+  assert.equal(pageOf(state).draft, undefined);
+  state = act(state, 'closePage', { problem: 0, page: 1 });
+  assert.equal(state.input, 'integral(x,x)');
+});
+
+test('a recovery taken with another page active still contains inactive drafts', () => {
+  let state = act(createSession(), 'input', { input: 'solve(□)', start: 6, end: 7 });
+  state = act(state, 'addPage', { graph: true });
+  const recovered = decodeRecovery(encodeRecovery(state));
+  state = act({ ...createSession(recovered.document), ...recovered }, 'page', { problem: 0, page: 0 });
+  assert.deepEqual([state.input, state.start, state.end], ['solve(□)', 6, 7]);
+});
+
+test('invalid draft selection is rejected and imported draft metadata cannot replace the document state', () => {
+  const doc = createSession().document;
+  const draft = doc.problems[0].pages[0].draft = { input: 'z', start: 0, end: 2 };
+  assert.throws(() => decodeDocument(encodeDocument(doc)), /Invalid/);
+  draft.end = 1;
+  draft.document = null;
+  const saved = createSession(decodeDocument(encodeDocument(doc)));
+  assert.equal(saved.input, 'z');
+  assert.equal(saved.document.format, 'study-cas');
+});
+
+test('oversized paste preserves the preceding draft and a valid recovery selection', () => {
+  const state = act(createSession(), 'input', { input: 'a+', start: 2, end: 2 });
+  const pasted = act(state, 'input', { input: 'x'.repeat(2049), start: 2049, end: 2049 });
+  assert.match(pasted.error, /2048/);
+  assert.equal(decodeRecovery(encodeRecovery(pasted)).input, 'a+');
+});
+
+test('closing the background document page from Scratchpad keeps a valid return page', () => {
+  let state = act(act(createSession(), 'addPage'), 'scratch');
+  state = act(state, 'input', { input: '12+', start: 3, end: 3 });
+  state = act(state, 'closePage', { problem: 0, page: 1 });
+  assert.equal(state.input, '12+');
+  state = act(state, 'scratch');
+  assert.equal(state.page, 0);
+  assert.equal(pageOf(state), state.document.problems[0].pages[0]);
 });

@@ -6,7 +6,9 @@ GitHub Pages builds the `main` branch after its tests pass. You can check the de
 
 Study CAS is an independent, open-source TI-Nspire CX II CAS-inspired computer algebra, graphing, geometry, spreadsheet, statistics, notes, TI-Basic, and Python workbench. Everything runs locally on your device with offline PWA installability and requires no account.
 
-## What you can do
+An animated mathematical overview is also available on the `/study/` landing page.
+
+## Try it in two minutes
 
 - **Calculator (`1`)**: Exact & approximate CAS (`solve`, `cSolve`, `factor`, `expand`, `derivative`, `integral`, `taylor`, `deSolve`, `laplace`, `ilaplace`, `grad`, `jacobian`, `hessian`), linear algebra (`det`, `rref`, `rank`, `eigVl`, `eigVc`, `lu`, `qr`, `svd`), Finance TVM Solver, Unit Converter, Matrix Creator, Piecewise Builder, and expandable deterministic `Steps`.
 - **Graphs (`2`)**: Functions, relations, inequality shading, equation templates (Line, Parabola, Circle, Ellipse, Hyperbola), parametric, polar, sequences, Diff Eq slope fields with RK4/Euler trajectories, `Analyze Conics`, Geometry overlays, and interactive **3D Graphing** (`z1(x,y)`–`z4(x,y)`).
@@ -18,15 +20,26 @@ Study CAS is an independent, open-source TI-Nspire CX II CAS-inspired computer a
 
 Read the full **[User Guide](docs/USER_GUIDE.md)** for shortcuts, command examples, and workflows.
 
-## Screenshots
+## Tips
 
-### Calculator
+- **Open the current page’s menu** with **Cmd+M** on macOS or **Ctrl+M** on Windows and Linux. In Calculator, press **3**, then **1** to insert `solve()`. The keypad’s **menu** button works if your browser intercepts the shortcut.
+- **Choose exact or decimal results.** Press **Enter** to evaluate or **Cmd/Ctrl+Enter** to request an approximation. Use **RAD/DEG** to switch angle modes. Use Up and Down to browse calculation history and Enter to recall the selected item.
+- **Enter fractions and templates.** Use **Cmd/Ctrl+/** for a stacked fraction or the **Templates** key beside **9** for roots, derivatives and integrals. Use the arrow keys or **Tab** to move between fields. **Right Arrow** leaves an exponent.
+- **Reuse functions across pages.** Enter `define g(x)=x^2-4` in Calculator, then plot `g(x)` in Graphs in the same problem. For a parameter slider, try `ax+b` and select the variables to vary.
+- **Move between pages.** Click the arrows beside the tabs or use **Ctrl/Cmd+Left/Right**. For a new Graphs page, press **doc → 4 → 4**. Use **doc → 5 → 6** to delete the current page.
+- **Keep your work.** A fresh tab starts a blank document. Refreshing the same tab restores its document and draft. Use **Document → Save Document…** to export a copy you can reopen later. The calculator can reload offline after its first online load.
 
-![Study CAS Calculator showing exact roots, a definite integral, equation solving, and an editable nth-root template](docs/evidence/workbench.png)
+## Graphs, probability and data
 
-### Graphs
+Drag to pan or scroll to zoom. Use **Window** to set bounds, **Trace** to inspect a curve and **Table** to see values. With **Analyze Graph**, select the relevant curve or pair of curves, then click or type the bounds. The result stays on the plot after analysis.
 
-![Study CAS Graphs showing a line and parabola, a labelled intersection, and a shaded bounded area](docs/evidence/graphs-intersection.png)
+![Study CAS Graphs with two plotted functions and their labelled intersection at (3, 5)](docs/screenshots/graphs.png)
+
+In Calculator, **Menu → Probability → Distributions** opens entry dialogs for binomial and normal calculations. Binomial CDF includes both supplied bounds. Use **Lists & Spreadsheet** for linked data and **Data & Statistics** to explore it.
+
+![Binomial CDF dialog with 20 trials, success probability 0.35, and inclusive bounds of 8 and 20](docs/evidence/binomial-dialog.png)
+
+See the [numbered Document menu](docs/screenshots/document-menu.png) for the File, View, Insert, Page Layout and Settings routes.
 
 ## Run locally
 
@@ -37,7 +50,7 @@ npm run build
 npm start -- --dist
 ```
 
-Open [Study CAS on localhost](http://127.0.0.1:4173/). The server binds to loopback and the build has no third-party runtime dependencies. For source development, `npm start` serves working files directly. Use `PORT=4174 npm start -- --dist` if port 4173 is in use.
+Open the [local calculator](http://127.0.0.1:4173/) or the [local landing page](http://127.0.0.1:4173/study/). The server binds to loopback and the build has no third-party runtime dependencies. Use `npm start` to serve source files during development, or set `PORT=4174` if port 4173 is in use.
 
 ## Quick Start
 
@@ -60,11 +73,11 @@ npm run build
 
 Run `node scripts/browser-smoke.mjs` with Playwright and Chromium installed. Set `STUDY_CAS_PLAYWRIGHT` to an external Playwright module path and `STUDY_CAS_CHROMIUM` to an existing browser binary when needed. Set `STUDY_CAS_URL=http://127.0.0.1:4173/` with the distribution server running to check the real origin and offline reload.
 
-The [2016–2026 VCAA Exam 2 audit](docs/evidence/vcaa-exam2-audit.md) lists the source papers, calculator checks, and workflows that still require manual steps. Run it with `node --test tests/vcaa-exam2.test.mjs`.
+GitHub Pages publishes this fork’s main branch after its tests pass. [See the deployed source revision.](https://137757.github.io/CAS/build-revision.txt)
 
 [User Guide](docs/USER_GUIDE.md) · [Methods compatibility and gaps](compatibility/methods.md) · [Known differences](compatibility/known-differences.md) · [Reliability validation](docs/evidence/reliability.md) · [Project status](STATUS.md) · [Reference index](references/README.md)
 
-Study CAS is independently developed and unaffiliated with Texas Instruments. Original source code is licensed under [Apache License 2.0](LICENSE). TI documents and screenshots are external research references.
+[Methods capabilities](compatibility/methods.md) · [Known differences](compatibility/known-differences.md) · [Reliability evidence](docs/evidence/reliability.md) · [Project status](STATUS.md) · [Reference index](references/README.md)
 
 ## Project structure
 

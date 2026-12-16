@@ -5,6 +5,10 @@ import { combineQuantities, formatUnits } from './units.mjs';
 export const symbol = name => ({ type: 'symbol', name });
 export const constant = name => ({ type: 'constant', name });
 export const list = items => ({ type: 'list', items });
+// A decided Boolean guard protects the domain of the remaining branch.
+// Integer AND/OR still evaluate both operands for their bitwise result.
+export const decidesBoolean = (op, value) => value?.type === 'boolean' &&
+  (op === 'and' && !value.value || op === 'or' && value.value);
 export const truth = value => ({ type: 'boolean', value });
 export const operation = (op, left, right) => ({ type: 'operation', op, left, right });
 export const voidValue = () => ({ type: 'void' });
@@ -180,7 +184,76 @@ function simplifyRadicalDenominator(numerator, denominator) {
   return reduced === denominator ? denominator : collectExactSum(reduced);
 }
 
+// Use only exact lower bounds when deciding whether a power's base is
+// strictly positive. That keeps cancellations from hiding poles at zero.
+function exactLowerBound(value) {
+  if (value.type === 'exact' && !value.display) return value;
+  if (value.op === '-' && value.right.type === 'exact' && !value.right.display) {
+    const left = exactLowerBound(value.left);
+    return left && arithmetic('-', left, value.right);
+  }
+  if (value.op === '+') {
+    const left = exactLowerBound(value.left), right = exactLowerBound(value.right);
+    return left && right && arithmetic('+', left, right);
+  }
+  if (value.op === '*' && value.left.type === 'exact' && !value.left.display && BigInt(value.left.n) > 0n) {
+    const right = exactLowerBound(value.right);
+    return right && arithmetic('*', value.left, right);
+  }
+  if (value.op === '^' && value.right.type === 'exact' && BigInt(value.right.n) > 0n) {
+    const base = exactLowerBound(value.left);
+    if (base && BigInt(base.n) >= BigInt(base.d)) return exact(1n);
+  }
+  return null;
+}
+
+function simplifyPowerQuotient(numerator, denominator) {
+  const scaled = denominator.op === '*' && denominator.left.type === 'exact' && !denominator.left.display;
+  const scale = scaled ? denominator.left : exact(1n);
+  const power = scaled ? denominator.right : denominator;
+  if (power.op !== '^' || power.right.type !== 'exact' || power.right.d === '1' || zero(scale)) return null;
+  const normalizedBase = collectExactSum(power.left);
+  const bound = exactLowerBound(normalizedBase);
+  const negativeBase = power.left.type === 'exact' && !power.left.display && BigInt(power.left.n) < 0n;
+  if (negativeBase ? BigInt(power.right.d) % 2n === 0n : !bound || BigInt(bound.n) <= 0n) return null;
+  const base = JSON.stringify(power.left);
+
+  function divide(term) {
+    if (term.op === '+' || term.op === '-') {
+      const left = divide(term.left), right = divide(term.right);
+      return left && right && combine(term.op, left, right);
+    }
+    const factored = term.op === '*' && term.left.type === 'exact' && !term.left.display;
+    const factor = factored ? term.left : exact(1n);
+    const value = factored ? term.right : term;
+    let exponent;
+    let coefficient = arithmetic('/', factor, scale);
+    if (value.op === '^' && value.right.type === 'exact' && JSON.stringify(value.left) === base) {
+      exponent = value.right;
+    } else if (JSON.stringify(value) === base) {
+      exponent = exact(1n);
+    } else if (value.type === 'exact' && !value.display) {
+      coefficient = arithmetic('*', coefficient, value);
+      exponent = zeroVal;
+    } else return null;
+    if (negativeBase && BigInt(exponent.d) % 2n === 0n) return null;
+    const difference = arithmetic('-', exponent, power.right);
+    const whole = BigInt(difference.n) / BigInt(difference.d);
+    if (power.left.type === 'exact' && difference.d !== '1' && whole !== 0n && whole >= -64n && whole <= 64n) {
+      coefficient = arithmetic('*', coefficient, arithmetic('^', power.left, exact(whole)));
+      return combine('*', coefficient, combine('^', normalizedBase, arithmetic('-', difference, exact(whole))));
+    }
+    return combine('*', coefficient, combine('^', normalizedBase, difference));
+  }
+
+  return divide(numerator);
+}
+
 export function combine(op, left, right) {
+  if (op === '|') {
+    if (right.type === 'boolean') return right.value ? left : undefValue();
+    return operation('|', left, right);
+  }
   if (left.type === 'matrix' || right.type === 'matrix') return matrixArithmetic(op, left, right);
   if (left.type === 'list' || right.type === 'list') {
     if (left.type === 'list' && right.type === 'list' && left.items.length !== right.items.length) throw new RangeError('List dimensions differ.');
@@ -191,6 +264,15 @@ export function combine(op, left, right) {
   const actualOp = op.startsWith('.') ? op.slice(1) : op;
   if (left.type === 'void' || right.type === 'void') return voidValue();
   if (left.type === 'undef' || right.type === 'undef') return undefValue();
+  // Arithmetic with a conditional result is defined on the intersection
+  // of the original domains, even if the arithmetic simplifies to zero.
+  if (['+', '-', '*', '/', '^'].includes(actualOp) && (left.op === '|' || right.op === '|')) {
+    const condition = left.op !== '|' ? right.right
+      : right.op !== '|' || JSON.stringify(left.right) === JSON.stringify(right.right) ? left.right
+        : operation('and', left.right, right.right);
+    return combine('|', combine(actualOp, left.op === '|' ? left.left : left,
+      right.op === '|' ? right.left : right), condition);
+  }
   if (actualOp === '&') {
     if (left.type !== 'string' || right.type !== 'string') throw new TypeError('String concatenation (&) requires two strings.');
     return { type: 'string', value: left.value + right.value };
@@ -283,6 +365,12 @@ export function combine(op, left, right) {
   if (actualOp === '/' && right.type === 'operation') {
     const denominator = simplifyRadicalDenominator(left, right);
     if (denominator !== right) return combine('/', left, denominator);
+    try {
+      const reducedPower = simplifyPowerQuotient(left, right);
+      if (reducedPower) return reducedPower;
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
   }
   if (actualOp === '/' && zero(right)) throw new RangeError('Division by zero.');
   if (numeric(left) && numeric(right)) return arithmetic(actualOp, left, right) ?? operation(actualOp, left, right);
@@ -377,7 +465,50 @@ export function combine(op, left, right) {
 
 // Collect the exact constants in a scalar result while leaving a factored
 // expression alone when distributing would only make it longer.
+// Extract a guaranteed common power through products and sums. Opaque
+// functions and divisions keep their original domains and are left intact.
+function extractPower(value, variable) {
+  const sameVariable = node => node.type === 'symbol' && node.name === variable.name;
+  if (sameVariable(value)) return { exponent: 1n, rest: exact(1n) };
+  if (value.op === '^' && sameVariable(value.left) && value.right.type === 'exact' &&
+      value.right.d === '1' && BigInt(value.right.n) > 0n) {
+    return { exponent: BigInt(value.right.n), rest: exact(1n) };
+  }
+  if (!['+', '-', '*'].includes(value.op)) return { exponent: 0n, rest: value };
+  const a = extractPower(value.left, variable), b = extractPower(value.right, variable);
+  if (!a.exponent && !b.exponent) return { exponent: 0n, rest: value };
+  if (value.op === '*') return { exponent: a.exponent + b.exponent, rest: combine('*', a.rest, b.rest) };
+  const exponent = a.exponent < b.exponent ? a.exponent : b.exponent;
+  const remaining = ({ exponent: power, rest }) => power === exponent
+    ? rest : combine('*', combine('^', variable, exact(power - exponent)), rest);
+  return { exponent, rest: combine(value.op, remaining(a), remaining(b)) };
+}
+
+function cancelGuardedPowers(value, condition) {
+  if (value.op !== '/') return value;
+  const variables = new Map();
+  function read(test) {
+    if (test.op === 'and') { read(test.left); read(test.right); }
+    if (test.op !== '≠') return;
+    const variable = zero(test.right) ? test.left : zero(test.left) ? test.right : null;
+    if (variable?.type === 'symbol') variables.set(variable.name, variable);
+  }
+  read(condition);
+  let { left: numerator, right: denominator } = value;
+  let changed = false;
+  for (const variable of variables.values()) {
+    const from = extractPower(numerator, variable), to = extractPower(denominator, variable);
+    if (!from.exponent || !to.exponent) continue;
+    const difference = from.exponent - to.exponent;
+    numerator = difference > 0n ? combine('*', combine('^', variable, exact(difference)), from.rest) : from.rest;
+    denominator = difference < 0n ? combine('*', combine('^', variable, exact(-difference)), to.rest) : to.rest;
+    changed = true;
+  }
+  return changed ? combine('/', collectExactSum(numerator), collectExactSum(denominator)) : value;
+}
+
 export function collectExactSum(value) {
+  if (value.op === '|') return combine('|', collectExactSum(cancelGuardedPowers(value.left, value.right)), value.right);
   if (!['+', '-', '*'].includes(value.op)) return value;
   const sums = new Map();
   let total = zeroVal, constants = 0, combined = false;
@@ -421,6 +552,16 @@ export function collectExactSum(value) {
     return node.op === '/' && totalReal(node.left) && node.right.type === 'exact' && !zero(node.right);
   }
 
+  if (value.op === '+') {
+    for (const [factor, product] of [[value.left, value.right], [value.right, value.left]]) {
+      if (product.op !== '*' || !totalReal(factor) || numeric(factor)) continue;
+      for (const [term, coefficient] of [[product.left, product.right], [product.right, product.left]]) {
+        if (closed(coefficient) && JSON.stringify(term) === JSON.stringify(factor)) {
+          return combine('*', factor, combine('+', exact(1n), coefficient));
+        }
+      }
+    }
+  }
   if (!closed(value) && !totalReal(value)) return value;
   try {
     collect(value, exact(1n));

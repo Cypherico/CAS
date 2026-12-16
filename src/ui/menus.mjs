@@ -243,31 +243,59 @@ export const insertMenu = [
   action('Problem', 'addProblem'),
 ];
 
+export const pageApplications = [
+  action('Add Calculator', 'addPage', '1'), action('Add Graphs', 'addGraph', '2'),
+  action('Add Geometry', 'addGeometry', '3'), action('Add Lists & Spreadsheet', 'addSheet', '4'),
+  action('Add Data & Statistics', 'addData', '5'), action('Add Notes', 'addNotes', '6'),
+  unavailable('Add Vernier DataQuest', '7'), action('Add Widget', 'addWidget', '8'),
+  action('Add Program Editor', 'addProgram', '9'), action('Add Python', 'addPython', 'A'),
+];
+
 export const documentMenu = [
-  action('New Document', 'new'),
-  action('Saved Files…', 'open-local'),
-  action('Save in Browser…', 'save-local'),
-  action('Open Document…', 'open'),
-  action('Save Document…', 'save'),
-  action('Export (.cas.json)', 'export-doc'),
-  action('Import (.cas.json)', 'import-doc'),
-  group('Export View', [
-    action('Export SVG (Graph / Geometry / Plot)', 'export-svg', '1'),
-    action('Export Markdown (Notes / Calculator)', 'export-markdown', '2'),
-    action('Export LaTeX (Notes / Calculator)', 'export-latex', '3'),
-    action('Export PNG (Graph / Geometry / Plot)', 'export-png', '4'),
-  ]),
+  group('File', [
+    action('New Document', 'new', '1'),
+    action('Open Document…', 'open', '2'),
+    action('Saved Files…', 'open-local', '3'),
+    action('Save Document…', 'save', '4'),
+    action('Save in Browser…', 'save-local', '5'),
+    action('Export (.cas.json)', 'export-doc', '6'),
+    action('Import (.cas.json)', 'import-doc', '7'),
+    group('Export View', [
+      action('Export SVG (Graph / Geometry / Plot)', 'export-svg', '1'),
+      action('Export Markdown (Notes / Calculator)', 'export-markdown', '2'),
+      action('Export LaTeX (Notes / Calculator)', 'export-latex', '3'),
+      action('Export PNG (Graph / Geometry / Plot)', 'export-png', '4'),
+    ], '8'),
+  ], '1'),
   group('Edit', [
     action('Undo', 'global-undo', '1'),
     action('Redo', 'global-redo', '2'),
-  ]),
-  group('Insert', insertMenu),
+  ], '2'),
+  group('View', [
+    action('Previous Page', 'previous-page', '1'),
+    action('Next Page', 'next-page', '2'),
+  ], '3'),
+  group('Insert', [
+    action('Problem', 'addProblem', '1'),
+    group('Page', pageApplications, '2'),
+    action('Calculator', 'addPage', '3'),
+    action('Graphs', 'addGraph', '4'),
+    action('Geometry', 'addGeometry', '5'),
+    action('Lists & Spreadsheet', 'addSheet', '6'),
+    action('Data & Statistics', 'addData', '7'),
+    action('Notes', 'addNotes', '8'),
+    unavailable('Vernier DataQuest', '9'),
+    action('Widget', 'addWidget', 'A'),
+    action('Program Editor', 'addProgram', 'B'),
+    action('Python', 'addPython', 'C'),
+  ], '4'),
   group('Page Layout', [
     action('Full Page (1)', 'layout:single', '1'),
     action('Split Left / Right', 'layout:split-h', '2'),
     action('Split Top / Bottom', 'layout:split-v', '3'),
     action('2x2 Grid', 'layout:grid-2x2', '4'),
     action('Next Pane', 'layout:next', '5'),
+    action('Delete Page', 'close-page', '6'),
     group('Switch Pane App', [
       action('Calculator', 'pane-app:calculator', '1'),
       action('Graphs', 'pane-app:graph', '2'),
@@ -278,17 +306,19 @@ export const documentMenu = [
       action('Widget', 'pane-app:widget', '8'),
       action('Program Editor', 'pane-app:program', '9'),
       action('Python', 'pane-app:python', 'A'),
-    ], '6'),
-  ]),
-  action('Variables…', 'variables-manager'),
-  action('Document Settings…', 'settings'),
+    ], '7'),
+  ], '5'),
+  group('Settings & Status', [
+    action('Variables…', 'variables-manager', '1'),
+    action('Document Settings…', 'settings', '2'),
+  ], '7'),
   group('Tools', [
     group('CAS Tutor', [
       action('Open / Toggle Tutor', 'tutor:toggle', '1'),
       action('API Setup…', 'tutor:setup', '2'),
     ], '1'),
     action('Unit Converter…', 'unit-converter', '2'),
-  ]),
+  ], '8'),
 ];
 
 export const trigMenu = ['sin', 'cos', 'tan', 'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh']
@@ -303,6 +333,7 @@ export const templateMenu = [
   ['Definite Integral', 'definite'], ['Indefinite Integral', 'integral'], ['Limit', 'limit'],
 ].map(([label, icon]) => ({ label, icon, action: icon === 'system' ? 'solve-system' : 'template:' + (icon === 'power' ? 'power-base' : icon) }));
 export const symbolMenu = ['π', 'e', 'i', '∞', 'β', '°', '!', '→', '|', 'ᵀ'].map(symbol => action(symbol, 'emit:' + symbol));
+export const piMenu = ['π', 'i', '∞', 'e', 'θ', '°'].map(symbol => action(symbol, 'emit:' + symbol));
 
 // The desktop guide and TI classroom screenshots establish the numbered categories.
 // Use the eGuide inventories for leaves whose accelerators vary between versions.

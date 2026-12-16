@@ -1,13 +1,47 @@
 import { approximate, exact, gcd, real } from '../core/numbers.mjs';
 import { combine, constant, operation, symbol, truth, zero } from '../core/values.mjs';
+import { matchLinear } from '../calculus/calculus.mjs';
 import { angleScale } from '../calculus/numeric-functions.mjs';
 import { polynomialCommand } from './polynomial.mjs';
 
 const z = exact(0n), one = exact(1n), negative = exact(-1n);
 const maxHarmonic = 8n;
 
+// sin(u)=sin(v) iff u−v is a full turn or u+v is a half turn
+// plus a full turn. Cosine uses full turns in both branches.
+function solveMatchingWaves(equation, variable, settings, parameter, piMultiple) {
+  const { left, right } = equation;
+  if (left.type !== 'function' || right.type !== 'function' || left.name !== right.name ||
+      !['sin', 'cos'].includes(left.name) || left.radians || right.radians) return null;
+  const u = matchLinear(left.args[0], variable.name), v = matchLinear(right.args[0], variable.name);
+  if (!u || !v || u.a.type !== 'exact' || v.a.type !== 'exact') return null;
+  const halfTurn = settings.angle === 'degree' ? exact(180n) : settings.angle === 'gradian' ? exact(200n) : constant('pi');
+  const angleUnits = value => halfTurn.type === 'exact' ? value.type === 'exact' ? value : null : piMultiple(value);
+  const period = combine('*', exact(2n), halfTurn);
+  const family = (slope, offset) => {
+    if (zero(slope)) {
+      const units = angleUnits(offset);
+      if (!units) return null;
+      const turns = combine('/', units, halfTurn.type === 'exact' ? period : exact(2n));
+      return truth(turns.type === 'exact' && turns.d === '1');
+    }
+    const intercept = combine('/', offset, slope);
+    const step = combine('/', period, slope.n.startsWith('-') ? combine('*', negative, slope) : slope);
+    return operation('=', variable, combine('+', intercept, combine('*', step, parameter)));
+  };
+  const difference = family(combine('-', u.a, v.a), combine('-', v.b, u.b));
+  const mirror = family(combine('+', u.a, v.a), combine('-', left.name === 'sin' ? halfTurn : z, combine('+', u.b, v.b)));
+  if (difference?.type === 'boolean' && difference.value || mirror?.type === 'boolean' && mirror.value) return truth(true);
+  if (!difference || !mirror) return null;
+  if (difference.type === 'boolean') return mirror;
+  if (mirror.type === 'boolean') return difference;
+  return operation('or', difference, mirror);
+}
+
 export function solveHarmonics(equation, variable, settings, parameter, piMultiple) {
   if (equation.op !== '=') return null;
+  const matching = solveMatchingWaves(equation, variable, settings, parameter, piMultiple);
+  if (matching) return matching;
   const terms = [];
   let offset = z;
   // Split constant multipliers on either side of a wave, including the
@@ -103,6 +137,41 @@ export function solveHarmonics(equation, variable, settings, parameter, piMultip
   }
   if (atHalfTurn) families.push(atPhase(combine('/', turn, exact(2n))));
   return families.reduce((left, right) => left ? operation('or', left, right) : right, null) ?? truth(false);
+}
+
+// Collect an affine trend and a bound on the summed wave amplitudes.
+export function waveRootInterval(equation, variable, scalar) {
+  let slope = 0, offset = 0, amplitude = 0;
+  function collect(value, weight) {
+    if (value.op === '+' || value.op === '-') {
+      return collect(value.left, weight) && collect(value.right, value.op === '-' ? -weight : weight);
+    }
+    if (value.op === '*') {
+      const left = scalar(value.left), right = scalar(value.right);
+      if (Number.isFinite(left)) return collect(value.right, weight * left);
+      if (Number.isFinite(right)) return collect(value.left, weight * right);
+    }
+    if (value.op === '/') {
+      const divisor = scalar(value.right);
+      if (Number.isFinite(divisor) && divisor !== 0) return collect(value.left, weight / divisor);
+    }
+    if (value.type === 'symbol' && value.name === variable.name) slope += weight;
+    else if (value.type === 'function' && ['sin', 'cos'].includes(value.name) && value.args.length === 1) {
+      amplitude += Math.abs(weight);
+    } else {
+      const constantValue = scalar(value);
+      if (!Number.isFinite(constantValue)) return false;
+      offset += weight * constantValue;
+    }
+    return true;
+  }
+  if (equation.op !== '=' || !collect(equation.left, 1) || !collect(equation.right, -1) ||
+      !slope || !amplitude || ![slope, offset, amplitude].every(Number.isFinite)) return null;
+  const center = -offset / slope;
+  const radius = amplitude / Math.abs(slope);
+  const margin = 16 * Number.EPSILON * Math.max(Math.abs(center), radius);
+  const lower = center - radius - margin, upper = center + radius + margin;
+  return Number.isFinite(lower) && Number.isFinite(upper) && lower < upper ? [lower, upper] : null;
 }
 
 function linearFrequency(value, variable) {

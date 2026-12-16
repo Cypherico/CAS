@@ -34,7 +34,7 @@ const statements = new Set([
   'plotxy', 'usebuffer', 'paintbuffer',
 ]);
 
-const reservedWords = new Set([
+export const reservedWords = new Set([
   'and', 'or', 'not', 'xor', 'nand', 'nor',
   'then', 'elseif', 'else', 'endif', 'endfor', 'endfunc', 'endprgm', 'endwhile', 'endloop', 'endtry',
   'func', 'prgm', 'if', 'for', 'while', 'loop', 'try', 'exit', 'cycle', 'stop', 'clrerr', 'passerr',

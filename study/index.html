@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f4eb">
+  <title>Study CAS — Free online CAS calculator</title>
+  <meta name="description" content="A free, open-source computer algebra system for VCE mathematics. Solve equations, graph functions and work with probability in your browser.">
+  <link rel="canonical" href="https://137757.github.io/CAS/study/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_AU">
+  <meta property="og:title" content="Study CAS — Your CAS. Anywhere.">
+  <meta property="og:description" content="A free, open-source CAS calculator for VCE mathematics.">
+  <meta property="og:url" content="https://137757.github.io/CAS/study/">
+  <meta property="og:image" content="https://137757.github.io/CAS/study/share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Study CAS showing the intersection of two functions in its Graphs workspace">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="preload" href="./instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./landing.css">
+  <script type="module" src="./hero-motion.mjs"></script>
+  <script type="module" src="./demo.mjs"></script>
+</head>
+<body>
+  <header class="site-header shell">
+    <a class="wordmark" href="./" aria-label="Study CAS home">
+      <svg class="brand-mark" viewBox="0 0 40 40" width="32" height="32" aria-hidden="true">
+        <rect width="40" height="40" rx="9" fill="#233a31"/>
+        <path d="M8 31h24M11 32V10" stroke="#a9beb0" stroke-width="1.2"/>
+        <path class="brand-curve" d="M9 12c5 18 14 18 22-2" pathLength="1" fill="none" stroke="#faf6e9" stroke-width="2" stroke-linecap="round"/>
+        <circle class="brand-point" cx="26.5" cy="18.5" r="2.5" fill="#f4c183"/>
+      </svg>
+      <span class="wordmark-name">Study<span class="wordmark-cas">CAS</span></span>
+    </a>
+    <nav aria-label="Main">
+      <a class="github-link" href="https://github.com/137757/CAS">GitHub <span aria-hidden="true">↗</span></a>
+      <a class="button button-small" href="../">Open calculator <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main class="shell">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="intro">
+        <h1 id="hero-title">Your CAS.<br> Anywhere.</h1>
+        <p>Free, open-source computer algebra for VCE mathematics, with familiar TI-Nspire-style workflows.</p>
+        <a class="button button-primary" href="../">Open calculator <span aria-hidden="true">↗</span></a>
+      </div>
+      <section class="demo" aria-label="Calculator demonstration">
+        <div class="demo-top">
+          <div class="chapters" role="group" aria-label="Demonstration examples" hidden>
+            <button type="button" data-scene="0" aria-pressed="true">Graphs</button>
+            <button type="button" data-scene="1" aria-pressed="false">Symbolic</button>
+            <button type="button" data-scene="2" aria-pressed="false">Probability</button>
+          </div>
+          <div class="playback" role="group" aria-label="Playback" hidden>
+            <button type="button" data-playback="toggle" aria-label="Pause demonstration" title="Pause demonstration"><span aria-hidden="true">Ⅱ</span></button>
+            <button type="button" data-playback="replay" aria-label="Replay example" title="Replay example"><span aria-hidden="true">↺</span></button>
+          </div>
+        </div>
+        <div class="instrument">
+          <div class="instrument-bar" aria-hidden="true"><span>Document</span><span>Menu</span><span>Catalog</span><span>Settings</span></div>
+          <div class="instrument-body" aria-hidden="true">
+            <div class="keypad-surface"><div class="keypad"></div></div>
+            <div class="sample-document">
+              <div class="sample-tabs"><span>‹</span><span class="page-tab"></span><span>›</span><span>+</span></div>
+              <div class="sample-header"><span class="page-number"></span><strong></strong><span class="mode">RAD</span></div>
+              <div class="sample-graph" hidden>
+                <div class="plot-entry"><div class="plot-base"></div><div class="plot-typed"></div></div>
+                <div class="plot-surface">
+                  <svg class="plot" viewBox="0 0 440 284"></svg>
+                  <span class="plot-prompt" hidden></span>
+                </div>
+                <div class="plot-tools"><span>Window</span><span>Trace</span><span class="analyze">Analyze</span><span>Table</span></div>
+              </div>
+              <div class="sample-calculator" hidden>
+                <div class="sample-history"></div>
+                <div class="sample-entry"><span class="prompt">›</span><div class="typed"></div></div>
+                <div class="sample-wizard" hidden>
+                  <strong>Binomial Cdf</strong>
+                  <dl></dl>
+                  <div class="wizard-actions"><span class="wizard-ok">OK</span><span>Cancel</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <noscript><p class="demo-fallback">Open the calculator to try symbolic solving, graph analysis and probability calculations.</p></noscript>
+        </div>
+        <p class="demo-caption"></p>
+      </section>
+    </section>
+    <section class="closing" aria-label="Get Study CAS">
+      <p>In your browser. No account needed.</p>
+      <a href="../">Open calculator <span aria-hidden="true">↗</span></a>
+    </section>
+  </main>
+  <footer class="site-footer shell">
+    <a href="https://github.com/137757/CAS">Study CAS on GitHub</a>
+    <a href="https://github.com/137757/CAS/blob/main/LICENSE">Apache 2.0</a>
+  </footer>
+</body>
+</html>

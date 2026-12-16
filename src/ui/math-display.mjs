@@ -1,6 +1,6 @@
 import { format } from '../core/values.mjs';
 import { isBoundSymbol } from './editor.mjs';
-import { mathCases, mathRadical } from './templates.mjs';
+import { eulerGlyph, mathCases, mathRadical } from './templates.mjs';
 
 const namespace = 'http://www.w3.org/1998/Math/MathML';
 const binding = { '→': 1, '|': 1, '⇔': 2, '⇒': 2, xor: 3, nor: 3, nand: 3, or: 3.5, and: 4, '=': 5, '<': 5, '>': 5, '≤': 5, '≥': 5, '≠': 5, '+': 10, '-': 10, '.+': 10, '.-': 10, '*': 20, '/': 20, '.*': 20, './': 20, '&': 25, '^': 40, '.^': 40 };
@@ -82,6 +82,7 @@ function buildMathDisplay(value, digits, settings = null, variables) {
         return item.value < 0 && minimum >= 30 ? grouped(number) : number;
       }
       case 'symbol': case 'constant': {
+        if (item.type === 'constant' && item.name === 'e') return eulerGlyph();
         const indexed = /^([a-z])_?(\d+)$/i.exec(item.name);
         const head = node('mi', indexed ? indexed[1] : glyphs[item.name] ?? item.name);
         if (item.type === 'constant' || isBoundSymbol(item.name, variables)) head.classList.add('bound-symbol');

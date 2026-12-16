@@ -11,14 +11,14 @@ import { calculate, catalog, systemVariableError } from '../core/engine.mjs';
 import { solveTvmField } from '../finance/finance.mjs';
 import { convertUnitValue, unitCategories } from '../core/units.mjs';
 import { controls } from '../core/controls.mjs';
-import { activePaneOf, createSession, pageOf, pagePanes, problemOf, reduce } from '../core/session.mjs';
-import { decodeDocument, decodeRecovery, encodeDocument, encodeRecovery, newDocument, storageKey } from '../core/documents.mjs';
+import { activePaneOf, createSession, documentForFile, pageOf, pagePanes, problemOf, reduce } from '../core/session.mjs';
+import { decodeDocument, decodeRecovery, encodeDocument, encodeRecovery, newDocument, pageEntry, storageKey } from '../core/documents.mjs';
 import { deleteSavedFile, listSavedFiles, loadSavedFile, renameSavedFile, saveSavedFile } from '../core/file-library.mjs';
 import { format } from '../core/values.mjs';
 import { deriveSteps } from '../core/steps.mjs';
 import { exportCalculatorLatex, exportCalculatorMarkdown, exportNotesLatex, exportNotesMarkdown, exportSvgAsPng, serializeSvgElement } from '../core/export-views.mjs';
 import { mathDisplay } from './math-display.mjs';
-import { calculatorMenu, documentMenu, insertMenu, trigMenu, inequalityMenu, templateMenu, symbolMenu, graphMenu, graphAnalysis, distributionFields, sheetMenu, notesMenu, geometryMenu, widgetMenu, programMenu } from './menus.mjs';
+import { calculatorMenu, documentMenu, insertMenu, pageApplications, trigMenu, inequalityMenu, templateMenu, symbolMenu, piMenu, graphMenu, graphAnalysis, distributionFields, sheetMenu, notesMenu, geometryMenu, widgetMenu, programMenu } from './menus.mjs';
 
 import { calculatorDisplay, calculatorSpelling, correctCommandSpelling, expressionTokens, spellingReviewMessage, statementCommands } from './editor.mjs';
 import { evaluateSheets, plotTypes } from '../spreadsheet/data.mjs';
@@ -260,7 +260,12 @@ const editUndo = [], editRedo = [];
 
 function loadRecovery() {
   try {
-    recoveryRevision = localStorage.getItem(storageKey);
+    // A new navigation starts a fresh document, even if the opener copied session storage.
+    if (performance.getEntriesByType('navigation')[0]?.type === 'navigate') {
+      sessionStorage.removeItem(storageKey);
+      return {};
+    }
+    recoveryRevision = sessionStorage.getItem(storageKey);
     return recoveryRevision === null ? {} : decodeRecovery(recoveryRevision);
   } catch {
     recoveryMessage = 'Could not recover the browser document. Open a saved file to restore it.';
@@ -274,14 +279,10 @@ function flushRecovery() {
   const snapshot = pendingRecovery;
   pendingRecovery = null;
   try {
-    if (localStorage.getItem(storageKey) !== recoveryRevision) {
-      recoveryMessage = 'Another tab saved a browser document. Save a file to keep this tab’s work.';
-    } else {
-      const saved = encodeRecovery(snapshot);
-      if (saved !== recoveryRevision) localStorage.setItem(storageKey, saved);
-      recoveryRevision = saved;
-      recoveryMessage = '';
-    }
+    const saved = encodeRecovery(snapshot);
+    if (saved !== recoveryRevision) sessionStorage.setItem(storageKey, saved);
+    recoveryRevision = saved;
+    recoveryMessage = '';
   } catch {
     recoveryMessage = 'Could not save in this browser. Save a document file to keep your work.';
   }
@@ -291,7 +292,7 @@ function flushRecovery() {
 function scheduleRecovery(previous) {
   if (native || (previous.document === state.document &&
       (state.inScratch || ['problem', 'page', 'input', 'start', 'end'].every(key => previous[key] === state[key])))) return;
-  pendingRecovery = state.inScratch ? { ...state, input: '', start: 0, end: 0 } : state;
+  pendingRecovery = state.inScratch ? { ...state, ...pageEntry(state.document.problems[state.problem].pages[state.page]) } : state;
   clearTimeout(recoveryTimer);
   recoveryTimer = setTimeout(flushRecovery, 350);
 }
@@ -336,7 +337,7 @@ function dispatch(action) {
     editRedo.length = 0;
   }
   scheduleRecovery(previous);
-  render();
+  render(action.nativeSelection);
   const ap = activePaneOf(pageOf(state)); if (native) native.updateMenus({ graph: ap.graph, sheet: ap.sheet, data: ap.data, python: ap.python, notes: ap.notes, geometry: ap.geometry, widget: ap.widget, program: ap.program });
 }
 
@@ -561,7 +562,7 @@ function drawTabs() {
       close.dataset.closePage = button.dataset.page;
       close.textContent = '×';
       close.setAttribute('aria-label', 'Close page ' + button.textContent);
-      close.title = 'Close page';
+      close.title = item.pages.length === 1 ? 'Close page and open a blank Calculator' : 'Close page';
       tab.append(button, close);
       tabs.append(tab);
     }
@@ -573,6 +574,19 @@ function drawTabs() {
     button.textContent = 'Scratchpad';
     tabs.append(button);
   }
+  for (const [action, direction] of [['previous-page', -1], ['next-page', 1]]) {
+    document.querySelector('.page-step[data-action="' + action + '"]').disabled = !adjacentPage(direction);
+  }
+}
+
+function adjacentPage(direction) {
+  if (state.inScratch) return null;
+  const problems = state.document.problems;
+  const page = state.page + direction;
+  if (page >= 0 && page < problems[state.problem].pages.length) return { problem: state.problem, page };
+  const problem = state.problem + direction;
+  if (!problems[problem]) return null;
+  return { problem, page: direction < 0 ? problems[problem].pages.length - 1 : 0 };
 }
 
 function renderMessage() {
@@ -587,7 +601,7 @@ const paneElements = {
   python: $('python-page'), notes: $('notes-page'), geometry: $('geometry-page'), widget: $('widget-page'), program: $('program-page'),
 };
 
-function render() {
+function render(nativeSelection = false) {
   const page = pageOf(state), settings = state.document.settings;
   const panes = state.inScratch ? [page] : pagePanes(page);
   const activeIdx = state.inScratch ? 0 : (page.activePane ?? 0);
@@ -611,7 +625,9 @@ function render() {
   $('calculator-page').hidden = !calculator;
   $('entry-form').hidden = history.hidden = !calculator;
   if (entry.value !== state.input) entry.value = state.input;
-  if (entry.selectionStart !== state.start || entry.selectionEnd !== state.end) entry.setSelectionRange(state.start, state.end);
+  if (!nativeSelection && (entry.selectionStart !== state.start || entry.selectionEnd !== state.end)) {
+    entry.setSelectionRange(state.start, state.end);
+  }
   entry.setAttribute('aria-invalid', String(Boolean(state.error)));
   const linked = linkedData(), { variables } = linked;
   if (calculator) drawExpression(variables);
@@ -821,6 +837,13 @@ function replaceContext(type, fields = {}) {
   focusEntry();
 }
 
+function closeDocumentPage(problem, page) {
+  if (state.pending && !state.inScratch && problem === state.problem && page === state.page) stopWorker();
+  closeMenu();
+  dispatch({ type: 'closePage', problem, page });
+  focusEntry();
+}
+
 function closeMenu() {
   menuPanel.hidden = true;
   menuName = '';
@@ -853,6 +876,8 @@ function drawMenu(previousBranch) {
   menuPanel.replaceChildren();
   menuPanel.dataset.depth = menuStack.length;
   menuPanel.classList.toggle('template-palette', menuName === 'template-menu');
+  menuPanel.classList.toggle('pi-palette', menuName === 'pi-menu');
+  menuPanel.classList.toggle('document-menu', menuName === 'file-menu');
   menuPanel.setAttribute('aria-label', menuStack.at(-1).label);
   for (const [depth, { label, items }] of menuStack.entries()) {
     const active = depth === menuStack.length - 1;
@@ -883,6 +908,9 @@ function drawMenu(previousBranch) {
       if (active && item === previousBranch) previousButton = button;
       if (item.items) button.classList.add('submenu');
       button.disabled = item.unavailable || (item.action === 'undo' && !state.undo);
+      if (item.action === 'previous-page' || item.action === 'next-page') {
+        button.disabled = !adjacentPage(item.action === 'previous-page' ? -1 : 1);
+      }
       if (item === menuStack[depth + 1]) button.classList.add('selected-menu-branch');
       if (!active) button.tabIndex = -1;
       button.addEventListener('click', event => {
@@ -921,7 +949,7 @@ function openMenu(name, label, items) {
 function useMenuKey(key) {
   if (!menuName) return false;
   if (key === 'Escape') { closeMenu(); focusEntry(); return true; }
-  if (menuName === 'template-menu' && /^Arrow/.test(key)) {
+  if (['template-menu', 'pi-menu'].includes(menuName) && /^Arrow/.test(key)) {
     const list = menuPanel.querySelector('.menu-items');
     const buttons = [...list.querySelectorAll('button')];
     const columns = getComputedStyle(list).gridTemplateColumns.split(' ').length;
@@ -1634,6 +1662,17 @@ function named(action) {
     case 'addProgram': replaceContext('addPage', { program: true }); return;
     case 'addData': replaceContext('addPage', { data: {} }); return;
     case 'addGraph': replaceContext('addPage', { graph: true }); return;
+    case 'close-page': if (!state.inScratch) closeDocumentPage(state.problem, state.page); return;
+    case 'previous-page': case 'next-page': {
+      const target = adjacentPage(action === 'previous-page' ? -1 : 1);
+      if (target) {
+        closeMenu();
+        replaceContext('page', target);
+        $('pages').querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+      return;
+    }
+    case 'choose-page': openMenu(action, 'Add Page', pageApplications); return;
     case 'insert-menu': openMenu(action, 'Insert', insertMenu); return;
     case 'graph-entry': {
       const page = pageOf(state).graph;
@@ -1703,6 +1742,7 @@ function named(action) {
     case 'trig-menu': openMenu(action, 'Trigonometry', trigMenu); return;
     case 'template-menu': openMenu(action, 'Templates', templateMenu); return;
     case 'symbol-menu': openMenu(action, 'Symbols', symbolMenu); return;
+    case 'pi-menu': openMenu(action, 'Pi Symbols', piMenu); return;
     case 'inequality-menu': openMenu(action, 'Relations', inequalityMenu); return;
     case 'logic-menu': openMenu(action, 'Logic', ['and', 'or', 'not'].map(label => ({ label, action: 'emit: ' + label + ' ' }))); return;
     case 'menu-back':
@@ -1797,7 +1837,7 @@ function named(action) {
       return;
     }
     case 'new':
-      if ((!state.document.problems.some(p => p.pages.some(page => page.history.length || page.graph?.expressions.some(Boolean) || page.sheet || page.data || page.python?.source || page.notes?.blocks?.some(b => b.text || b.source) || page.geometry?.objects?.length || page.widget || page.program?.source) || Object.keys(p.variables).length) && !state.input) ||
+      if (!hasDocumentWork() ||
           window.confirm('Start a new document? Save a copy first to keep the current document.')) {
         activeSavedFile = '';
         replaceContext('document', { document: newDocument() });
@@ -1808,7 +1848,7 @@ function named(action) {
     case 'open': if (native) post('open'); else $('open-file').click(); return;
     case 'save': {
       try {
-        const contents = encodeDocument(state.document);
+        const contents = encodeDocument(documentForFile(state));
         if (native) { post('save', { document: contents }); return; }
         const file = new Blob([contents], { type: 'application/json' });
         const url = URL.createObjectURL(file);
@@ -1925,6 +1965,7 @@ for (const [zone, row] of controls) {
     if (/^[0-9]$/.test(id) || ['point', 'negative'].includes(id)) button.classList.add('digit');
     if (secondaryAction) button.dataset.secondary = secondaryAction;
     button.setAttribute('aria-label', id.length === 1 ? label : id.replace('-', ' '));
+    if (id === 'pi') button.title = mac ? 'Pi Symbols · ⌘ + click for Symbols' : 'Pi Symbols · Ctrl + click for Symbols';
     const top = document.createElement('span');
     top.className = 'secondary';
     top.textContent = secondary ?? '';
@@ -1948,7 +1989,11 @@ for (const [zone, row] of controls) {
     } else {
       const legend = document.createElement('span');
       legend.className = 'primary';
-      legend.textContent = label;
+      if (id === 'exp' || id === 'log') {
+        const exponent = document.createElement('sup');
+        exponent.textContent = 'x';
+        legend.append(label.slice(0, -1), exponent);
+      } else legend.textContent = label;
       button.append(legend);
     }
     (touchpad && ['up', 'left', 'center', 'right', 'down'].includes(id) ? touchpad : container).append(button);
@@ -1971,10 +2016,7 @@ document.addEventListener('click', event => {
   const { action, secondary, pick, page, command, closePage } = button.dataset;
   if (closePage) {
     const [problem, index] = closePage.split(',').map(Number);
-    if (state.pending && !state.inScratch && problem === state.problem && index === state.page) stopWorker();
-    closeMenu();
-    dispatch({ type: 'closePage', problem, page: index });
-    focusEntry();
+    closeDocumentPage(problem, index);
     return;
   }
   if (action) {
@@ -2009,8 +2051,11 @@ entry.addEventListener('compositionend', () => {
 });
 entry.addEventListener('scroll', () => { mirror.scrollLeft = entry.scrollLeft; });
 function syncEntrySelection() {
-  if (document.activeElement === entry && (state.start !== entry.selectionStart || state.end !== entry.selectionEnd)) {
-    dispatch({ type: 'selection', start: entry.selectionStart, end: entry.selectionEnd });
+  // Editing APIs can notify selection before they notify input. Rendering the
+  // old state here would put deleted text back into the native input.
+  if (document.activeElement === entry && entry.value === state.input &&
+      (state.start !== entry.selectionStart || state.end !== entry.selectionEnd)) {
+    dispatch({ type: 'selection', start: entry.selectionStart, end: entry.selectionEnd, nativeSelection: true });
   }
 }
 entry.addEventListener('selectionchange', syncEntrySelection);
@@ -2071,6 +2116,26 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (document.querySelector('dialog[open]')) return;
+  if (event.key === 'π' && calculatorModifier(event)) {
+    event.preventDefault();
+    if (!event.repeat) named('symbol-menu');
+    return;
+  }
+  if (!menuName && calculatorModifier(event) && !event.altKey && !event.shiftKey &&
+      ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+    const action = event.key === 'ArrowLeft' ? 'previous-page' : 'next-page';
+    if (adjacentPage(event.key === 'ArrowLeft' ? -1 : 1)) {
+      event.preventDefault();
+      if (!event.repeat) named(action);
+      return;
+    }
+  }
+  if (event.key.toLowerCase() === 'i' && calculatorModifier(event) && !event.altKey && !event.shiftKey) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) named('choose-page');
+    return;
+  }
   const shortcut = event.key.toLowerCase() === 'm' && calculatorModifier(event) && !event.altKey && !(event.metaKey && !mac);
   if (shortcut || (!event.metaKey && !event.ctrlKey && !event.altKey && useMenuKey(event.key))) {
     event.preventDefault();
@@ -2417,11 +2482,18 @@ $('files-close').addEventListener('click', () => { filesDialog.close(); focusEnt
 $('files-import').addEventListener('click', () => { filesDialog.close(); $('open-file').click(); });
 $('files-export').addEventListener('click', () => named('save'));
 
+function hasDocumentWork() {
+  return documentForFile(state).problems.some(problem => Object.keys(problem.variables).length ||
+    problem.pages.some(page => page.draft?.input || page.history.length ||
+      page.graph || page.sheet || page.data || page.python?.source ||
+      page.notes?.blocks?.some(b => b.text || b.source) || page.geometry?.objects?.length || page.widget || page.program?.source));
+}
+
 function openDocument(contents) {
   try {
     const opened = decodeDocument(contents);
-    const hasWork = state.document.problems.some(p => p.pages.some(page => page.history.length || page.graph?.expressions.some(Boolean) || page.sheet || page.data || page.python?.source || page.notes?.blocks?.some(b => b.text || b.source) || page.geometry?.objects?.length || page.widget || page.program?.source) || Object.keys(p.variables).length);
-    if ((!hasWork && !state.input) || window.confirm('Replace the current document? Save a copy first to keep it.')) {
+    if (!hasDocumentWork() || window.confirm('Replace the current document? Save a copy first to keep it.')) {
+
       replaceContext('document', { document: opened });
     }
   } catch (error) {

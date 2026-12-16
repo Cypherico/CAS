@@ -1035,7 +1035,10 @@ export function createGraphWorkspace(host, onChange) {
     if (switched || structure || precisionChanged) drawSliders();
     if (!preserve) compileCurves();
     drawPlot(preserve);
-    if (!preserve && toolMode && !['window', 'box', 'visibility'].includes(toolMode)) openTool(toolMode);
+    if (!preserve && toolMode && !['window', 'box', 'visibility'].includes(toolMode)) {
+      const traceX = toolMode === 'trace' ? tool.querySelector('input[name=x]')?.value : undefined;
+      openTool(toolMode, traceX);
+    }
   }
 
   const field = (form, name, value, type = 'number') => {
@@ -1209,7 +1212,7 @@ export function createGraphWorkspace(host, onChange) {
     return best;
   }
 
-  function openTool(mode) {
+  function openTool(mode, traceX) {
     closeTool();
     const geomData = data.geometry;
     if (geomData?.objects?.length) {
@@ -1578,8 +1581,10 @@ export function createGraphWorkspace(host, onChange) {
     tool.append(form);
     showAnalysisCurves(form);
     form.querySelector('input:not([type=hidden]), select').focus({ preventScroll: true });
-    if (mode === 'trace') form.requestSubmit();
-    else if (boundedMode() || mode === 'tangent') boundPrompt();
+    if (mode === 'trace') {
+      if (traceX !== undefined) form.elements.namedItem('x').value = traceX;
+      form.requestSubmit();
+    } else if (boundedMode() || mode === 'tangent') boundPrompt();
   }
 
   const viewportPosition = event => {

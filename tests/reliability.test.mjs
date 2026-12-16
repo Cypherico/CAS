@@ -198,3 +198,46 @@ test('generated factored polynomials preserve root multiplicity and binomial mas
     near('binomCdf(' + n + ',' + a + '/10,0,' + n + ')', 1);
   }
 });
+
+test('definite reciprocal integrals simplify scaled bounds and retain the pole exclusion', () => {
+  const source = 'p^2+integral(p^2/x,x,p,2p)';
+  const { result } = run(source);
+  assert.equal(format(result), 'p^2*(1+ln(2))|p≠0');
+  assert.equal(text(source + '|p=0'), 'undef');
+  assert.equal(format(run('ans|p=0', { ans: result }).result), 'undef');
+  for (const p of [-3, 2]) {
+    const expected = p*p*(1 + Math.log(2));
+    near(source + '|p=' + p, expected);
+    const recalled = run('ans|p=' + p, { ans: result, forceApproximate: true });
+    assert.ok(Math.abs(real(recalled.result) - expected) < 1e-12);
+  }
+  assert.equal(text('integral(1/(x+1),x,p-1,2*p-1)'), 'ln(2)|p≠0');
+  assert.equal(text('integral(1/x,x,2*p,p)'), '-ln(2)|p≠0');
+  assert.throws(() => run('integral(1/x,x,p,-2*p)'), /crosses a pole/);
+  assert.throws(() => run('integral(1/x,x,-3,2)'), /crosses a pole/);
+});
+
+test('common integral factors cancel across a quotient while keeping the original domain', () => {
+  const integral = 'integral(p^2/x,x,p,2p)';
+  const source = integral + '/(p^2+' + integral + ')';
+  const { result } = run(source);
+  assert.equal(format(result), 'ln(2)/(1+ln(2))|p≠0');
+  assert.equal(format(run('ans|p=0', { ans: result }).result), 'undef');
+  const expected = Math.log(2) / (1 + Math.log(2));
+  for (const p of [-5, -1, 1, 3]) {
+    near(source + '|p=' + p, expected);
+    const recalled = run('ans|p=' + p, { ans: result, forceApproximate: true });
+    assert.ok(Math.abs(real(recalled.result) - expected) < 1e-12);
+  }
+  assert.equal(text('(p^2+' + integral + ')/(' + integral + ')'), '(1+ln(2))/ln(2)|p≠0');
+  assert.equal(text('(p^3*' + integral + ')/(p^2+' + integral + ')'), 'p^3*ln(2)/(1+ln(2))|p≠0');
+  assert.equal(text('(' + integral + '+1)/(p^2+' + integral + ')'), '(p^2*ln(2)+1)/(p^2+p^2*ln(2))|p≠0');
+  assert.equal(text('((x^2*y^3)/(x*y^4))|(x≠0 and y≠0)'), 'x/y|x≠0 and y≠0');
+  assert.equal(text('((x^2*y^3)/(x*y^4))|(x≠0 or y≠0)'), 'x^2*y^3/(x*y^4)|x≠0 or y≠0');
+  const residualPower = run('p^2/(p^3*(1+p))|p≠0').result;
+  assert.equal(format(residualPower), '1/(p*(1+p))|p≠0');
+  assert.equal(format(run('ans|p=0', { ans: residualPower }).result), 'undef');
+  const singular = run('x^2/(x*(y-1)) | x≠0').result;
+  assert.equal(format(singular), 'x/(y-1)|x≠0');
+  assert.throws(() => run('ans|y=1', { ans: singular }), /Division by zero/);
+});

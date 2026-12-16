@@ -119,29 +119,32 @@ export function numericalSolve(residualAt, { guess, lower = -Infinity, upper = I
   return null;
 }
 
-function minimizeResidual(fn, left, right) {
+function minimizeSample(fn, left, right) {
   const ratio = (Math.sqrt(5) - 1) / 2;
   let a = right - ratio * (right - left), b = left + ratio * (right - left);
-  let fa = Math.abs(fn(a)), fb = Math.abs(fn(b));
+  let fa = fn(a), fb = fn(b);
   for (let i = 0; i < 96 && left < a && a < b && b < right; i++) {
     if (!Number.isFinite(fa) || !Number.isFinite(fb)) return null;
-    if (fa === 0) return a;
-    if (fb === 0) return b;
     if (fa < fb) {
       right = b;
       b = a;
       fb = fa;
       a = right - ratio * (right - left);
-      fa = Math.abs(fn(a));
+      fa = fn(a);
     } else {
       left = a;
       a = b;
       fa = fb;
       b = left + ratio * (right - left);
-      fb = Math.abs(fn(b));
+      fb = fn(b);
     }
   }
-  const candidate = fa <= fb ? a : b;
+  return fa <= fb ? a : b;
+}
+
+function minimizeResidual(fn, left, right) {
+  const candidate = minimizeSample(x => Math.abs(fn(x)), left, right);
+  if (candidate === null) return null;
   if (fn(candidate) === 0) return candidate;
   // A nonzero flat valley could be a near miss. Require the residual to
   // be within a few ULPs of a change measured locally on both sides.
@@ -152,7 +155,7 @@ function minimizeResidual(fn, left, right) {
 
 // Search a finite interval for crossings and valleys of |f|. Sampling is
 // bounded, so callers must present these as candidates rather than a proof.
-export function numericalRoots(residualAt, lower, upper) {
+export function numericalRoots(residualAt, lower, upper, divisions = []) {
   if (!Number.isFinite(lower) || !Number.isFinite(upper) || lower > upper) {
     throw new RangeError('Use a finite ordered interval to search for multiple roots.');
   }
@@ -195,7 +198,8 @@ export function numericalRoots(residualAt, lower, upper) {
       subdivide(m, b, depth + 1);
     }
   }
-  subdivide(lower, upper);
+  const boundaries = [lower, ...divisions, upper];
+  for (let i = 1; i < boundaries.length; i++) subdivide(boundaries[i - 1], boundaries[i]);
   const points = [...samples].sort(([a], [b]) => a - b);
   for (const [i, point] of points.entries()) {
     const [x, y] = point, previous = points[i - 1], next = points[i + 1];
@@ -210,6 +214,18 @@ export function numericalRoots(residualAt, lower, upper) {
     }
     if (previous && next && [previous[1], next[1]].every(Number.isFinite) &&
         Math.abs(y) < Math.min(Math.abs(previous[1]), Math.abs(next[1]))) {
+      // Two crossings can lie inside the same sampled valley. Minimize a
+      // signed residual before taking a single Newton or tangency candidate.
+      if (!opposite(previous[1], y) && !opposite(next[1], y)) {
+        const turn = minimizeSample(t => Math.sign(y) * sample(t), previous[0], next[0]);
+        const atTurn = turn === null ? NaN : sample(turn);
+        if (Number.isFinite(atTurn) && atTurn !== 0 && opposite(y, atTurn)) {
+          const center = { x: turn, y: atTurn };
+          record(bisect(sample, { x: previous[0], y: previous[1] }, center), previous[0], turn);
+          record(bisect(sample, center, { x: next[0], y: next[1] }), turn, next[0]);
+          continue;
+        }
+      }
       const root = improve(sample, { x, y }, previous[0], next[0])
         ?? minimizeResidual(sample, previous[0], next[0]);
       record(root, previous[0], next[0]);
@@ -219,4 +235,13 @@ export function numericalRoots(residualAt, lower, upper) {
   const roots = found.filter((x, i) => i === 0 ||
     x - found[i - 1] > 64 * Number.EPSILON * Math.max(Math.abs(x), Math.abs(found[i - 1]), Number.MIN_VALUE));
   return { roots, zeroRun };
+}
+
+// A single uniform grid across a wide interval loses resolution near zero.
+// Search nested scales using the same candidate checks and sampling budget.
+export function numericalRootsAcrossScales(residual) {
+  const radii = Array.from({ length: 11 }, (_, i) => 8 ** (i - 2));
+  const limit = radii.pop();
+  const divisions = [...radii.map(x => -x).reverse(), 0, ...radii];
+  return numericalRoots(residual, -limit, limit, divisions);
 }

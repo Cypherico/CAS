@@ -1,4 +1,5 @@
-import { shortIntervalMass } from './distribution-tails.mjs';
+import { binomialDistribution, inverseBinomial, sampleBinomial } from './binomial.mjs';
+import { probabilityParts, shortIntervalMass } from './distribution-tails.mjs';
 import { approximate, exact, numeric, real } from '../core/numbers.mjs';
 import { matrix } from '../core/collections.mjs';
 import { extraDistribution, extraDistributionCommands } from './extra-distributions.mjs';
@@ -51,56 +52,18 @@ function normalTail(z) {
   return scale * h / 2;
 }
 
-function binomialMasses(n, p) {
-  if (!Number.isInteger(n) || n < 0 || n > 10000 || !(p >= 0 && p <= 1)) {
-    throw new RangeError('Use an integer trial count from 0 to 10000 and a probability between 0 and 1.');
-  }
-  const masses = Array(n + 1).fill(0);
-  const mode = Math.min(n, Math.floor((n + 1) * p));
-  masses[mode] = 1;
-  for (let k = mode; k > 0 && p > 0; k--) masses[k - 1] = masses[k] * (k / (n - k + 1)) * ((1 - p) / p);
-  for (let k = mode; k < n && p < 1; k++) masses[k + 1] = masses[k] * ((n - k) / (k + 1)) * (p / (1 - p));
-  return masses;
-}
-
 function binomial(name, n, p, lower, upper) {
   if (lower === undefined && n >= 512) throw new RangeError('Use an explicit bound for 512 or more trials.');
-  const masses = binomialMasses(n, p);
-  const total = masses.reduce((sum, item) => sum + item, 0);
-  if (name === 'binompdf') {
-    if (lower === undefined) return list(masses.map(item => approximate(item / total)));
-    return approximate((Number.isInteger(lower) ? masses[lower] ?? 0 : 0) / total);
-  }
-  if (lower === undefined) {
-    let sum = 0;
-    return list(masses.map(item => approximate((sum += item) / total)));
-  }
-  const low = Math.max(0, Math.ceil(upper === undefined ? 0 : lower));
-  const high = Math.min(n, Math.floor(upper ?? lower));
-  if (high < low) return approximate(0);
-  return approximate(masses.slice(low, high + 1).reduce((sum, item) => sum + item, 0) / total);
+  const model = binomialDistribution(n, p);
+  if (lower === undefined) return list(model.values(name === 'binomcdf').map(approximate));
+  if (name === 'binompdf') return approximate(model.mass(lower, lower));
+  return approximate(model.mass(upper === undefined ? 0 : lower, upper ?? lower));
 }
 
 function randomResult(draw, count) {
   if (count === undefined) return draw();
   if (!Number.isInteger(count) || count < 1 || count > 512) throw new RangeError('Trial count must be an integer from 1 to 512.');
   return list(Array.from({ length: count }, draw));
-}
-
-function binomialQuantiles(n, p) {
-  let sum = 0;
-  const cumulative = binomialMasses(n, p).map(mass => sum += mass);
-  return area => {
-    if (area === 1) return p === 0 ? 0 : n;
-    const threshold = area * sum;
-    let low = 0, high = n;
-    while (low < high) {
-      const mid = Math.floor((low + high) / 2);
-      if (cumulative[mid] >= threshold && cumulative[mid] > 0) high = mid;
-      else low = mid + 1;
-    }
-    return low;
-  };
 }
 
 export function distribution(name, args) {
@@ -113,33 +76,17 @@ export function distribution(name, args) {
     const result = extraDistribution(name, args.map(number));
     return result === Infinity ? constant('infinity') : approximate(result);
   }
-  if (name.startsWith('binom')) return binomial(name, ...args.map(number));
+  if (name.startsWith('binom')) return binomial(name, number(args[0]), args[1], ...args.slice(2).map(number));
   if (name === 'invbinom' || name === 'invbinomn') {
-    const [area, second, third, form = 0] = args.map(number);
-    if (!(area >= 0 && area <= 1) || ![0, 1].includes(form)) {
-      throw new RangeError('Use a cumulative probability between 0 and 1 and output form 0 or 1.');
-    }
-    let value, cdf;
-    if (name === 'invbinom') {
-      const [n, p] = [second, third];
-      const quantile = binomialQuantiles(n, p);
-      value = area === 0 ? 0 : quantile(area);
-      cdf = k => binomial('binomcdf', n, p, k);
-    } else {
-      const [p, k] = [second, third];
-      if (!(p >= 0 && p <= 1) || !Number.isInteger(k) || k < 0 || k > 10000) {
-        throw new RangeError('Use a probability between 0 and 1 and an integer success count from 0 to 10000.');
-      }
-      cdf = n => n < 0 ? approximate(1) : binomial('binomcdf', n, p, k);
-      let low = 0, high = 10000;
-      if (real(cdf(high)) > area) throw new RangeError('No trial count through 10000 reaches this cumulative probability.');
-      while (low < high) {
-        const middle = Math.floor((low + high) / 2);
-        if (real(cdf(middle)) <= area) high = middle;
-        else low = middle + 1;
-      }
-      value = low;
-    }
+    const [area, second, third, formValue] = args;
+    const form = formValue ? number(formValue) : 0;
+    if (![0, 1].includes(form)) throw new RangeError('Use output form 0 or 1.');
+    const byTrials = name === 'invbinomn';
+    const p = byTrials ? second : third;
+    const count = number(byTrials ? third : second);
+    const value = inverseBinomial(byTrials, area, count, p);
+    const cdf = byTrials ? n => n < 0 ? approximate(1) : binomial('binomcdf', n, p, count) :
+      k => binomial('binomcdf', count, p, k);
     const answer = exact(BigInt(value));
     return form === 0 ? answer : matrix([[exact(BigInt(value - 1)), cdf(value - 1)], [answer, cdf(value)]]);
   }
@@ -147,8 +94,8 @@ export function distribution(name, args) {
     const [a, b, count] = args.map(number);
     if (name === 'rand') return randomResult(() => approximate(Math.random()), a);
     if (name === 'randbin') {
-      const quantile = binomialQuantiles(a, b);
-      return randomResult(() => exact(BigInt(quantile(Math.random()))), count);
+      const sample = sampleBinomial(a, args[1]);
+      return randomResult(() => exact(BigInt(sample())), count);
     }
     if (name === 'randint') {
       if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || b < a || b - a >= Number.MAX_SAFE_INTEGER) {
@@ -166,21 +113,35 @@ export function distribution(name, args) {
     throw new RangeError('Use a finite mean and a positive standard deviation.');
   }
   if (name === 'invnorm') {
-    if (!(x > 0 && x < 1)) throw new RangeError('Area must be between 0 and 1, exclusive.');
-    if (x === 0.5) return approximate(mean);
-    const target = Math.min(x, 1 - x);
-    let low = 0, high = 40;
-    for (let i = 0; i < 60; i++) {
-      const mid = (low + high) / 2;
-      if (normalTail(mid) > target) low = mid;
-      else high = mid;
+    const area = probabilityParts(args[0]);
+    if (!area.numerator || area.numerator === area.denominator) throw new RangeError('Area must be between 0 and 1, exclusive.');
+    if (area.numerator * 2n === area.denominator) return approximate(mean);
+    const target = Math.min(area.lower, area.upper);
+    let quantile;
+    if (target > 0.49999) {
+      // Invert Phi(z) - 1/2 near its zero without subtracting rounded tails.
+      const offset = Number(2n * area.numerator - area.denominator) / Number(area.denominator) / 2;
+      const t = rootTwoPi * offset;
+      quantile = t * (1 + t * t / 6);
+    } else {
+      let low = 0, high = 40;
+      for (let i = 0; i < 60; i++) {
+        const mid = (low + high) / 2;
+        if (normalTail(mid) > target) low = mid;
+        else high = mid;
+      }
+      quantile = (area.lower < area.upper ? -1 : 1) * (low + high) / 2;
     }
-    const quantile = Math.sign(x - 0.5) * (low + high) / 2;
     const value = mean + sigma * quantile;
     return approximate(Number.isFinite(value) ? value : 2 * (mean / 2 + sigma / 2 * quantile));
   }
   const z = standardizedDifference(x, mean, sigma);
-  if (name === 'normpdf') return approximate((Math.exp(-z * z / 2) / rootTwoPi) / sigma);
+  if (name === 'normpdf') {
+    // Apply the scale in log space when the standard density alone underflows.
+    const exponent = -z * z / 2;
+    return approximate(exponent < -700 ? Math.exp(exponent - Math.log(sigma) - Math.log(rootTwoPi)) :
+      (Math.exp(exponent) / rootTwoPi) / sigma);
+  }
   if (second < x) throw new RangeError('The upper bound must be at least the lower bound.');
   const upper = standardizedDifference(second, mean, sigma);
   const width = standardizedDifference(second, x, sigma);

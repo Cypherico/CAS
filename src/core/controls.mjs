@@ -3,9 +3,9 @@
 export const controls = [
   ['navigation', [
     ['esc', 'esc', 'escape'], ['scratch', '▤', 'scratch', 'save', 'save'], ['tab', 'tab', 'tab'],
-    ['up', '▲', 'history:-1'], ['left', '◀', 'move:-1'], ['center', '●', 'enter'],
-    ['right', '▶', 'move:1'], ['down', '▼', 'history:1'],
-    ['home', '⌂', 'home-menu'], ['file', 'doc', 'file-menu', '+ page', 'addPage'], ['menu', 'menu', 'calc-menu'],
+    ['up', '▲', 'history:-1'], ['left', '◀', 'move:-1', undefined, 'previous-page'], ['center', '●', 'enter'],
+    ['right', '▶', 'move:1', undefined, 'next-page'], ['down', '▼', 'history:1'],
+    ['home', '⌂', 'home-menu'], ['file', 'doc', 'file-menu', '+ page', 'choose-page'], ['menu', 'menu', 'calc-menu'],
   ]],
   ['modifiers', [
     ['ctrl', 'ctrl', 'latch:ctrl'], ['shift', '⇧ shift', 'latch:shift'],
@@ -26,9 +26,9 @@ export const controls = [
   ]],
   ['alphabet', [
     ['scientific', 'EE', 'emit:E'], ...'abcdefg'.split('').map(letterKey), ['symbols', '?!', 'symbol-menu'],
-    ['pi', 'π', 'π'], ...'hijklmn'.split('').map(letterKey), ['logic', 'and', 'logic-menu'],
+    ['pi', 'π▸', 'pi-menu', undefined, 'symbol-menu'], ...'hijklmn'.split('').map(letterKey),
     ['comma', ',', ','], ...'opqrstu'.split('').map(letterKey), ['statement', ':', ':'],
-    ...'vwxyz'.split('').map(letterKey), ['space', '⎵', ' '],
+    ['logic', 'and', 'logic-menu'], ...'vwxyz'.split('').map(letterKey), ['space', '⎵', ' '],
   ]],
 ];
 

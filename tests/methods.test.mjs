@@ -421,6 +421,7 @@ test('command spelling offers unique corrections and preserves mathematical name
   assert.equal(correctCommandSpelling('"sovle(x)" + sovle + a(x) + ncr(10,3)'), null);
   assert.equal(correctCommandSpelling('nsolve(x=2,x)+bnmdxyz(2)'), null);
   assert.equal(correctCommandSpelling('nm(1)+nrr(10,3)'), null);
+  assert.equal(correctCommandSpelling('solve((-2<=x and x<3) and (-1<x and x<=5),x)'), null);
 });
 
 test('integral deletion preserves the template and exposes the empty differential slot', () => {
@@ -474,4 +475,19 @@ test('piecewise slots survive incomplete input and own the caret after a nested 
   const [piecewise] = templateRegions(incomplete);
   assert.equal(piecewise.kind, 'piecewise');
   assert.deepEqual(piecewise.fields.map(([start, end]) => incomplete.slice(start, end)), ['2^(x)', 'x<0', 'x+1', '□']);
+});
+
+test('deletes a visible bracket beside a power without entering the template', () => {
+  const integral = '∫[p,2p](p^2/x,x)';
+  const source = integral + '/()p^(2)+' + integral;
+  const afterPair = source.indexOf('()') + 2;
+  const afterOpen = afterPair - 1;
+  assert.deepEqual(structuralDeletion(source, afterPair, afterPair, false), {
+    input: integral + '/(p^(2)+' + integral,
+    start: afterOpen, end: afterOpen,
+  });
+  assert.deepEqual(structuralDeletion(source, afterOpen, afterOpen, false), {
+    input: integral + '/p^(2)+' + integral,
+    start: afterOpen - 1, end: afterOpen - 1,
+  });
 });

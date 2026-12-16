@@ -110,3 +110,23 @@ export function positiveQuantile(target, exceeds, start = 1) {
   }
   return high;
 }
+
+// Keep both tails of a probability independently, including for exact inputs
+// such as 1-10^-20 that round to one when converted directly to binary64.
+export function probabilityParts(value) {
+  let numerator, denominator;
+  if (value.type === 'exact') {
+    numerator = BigInt(value.n);
+    denominator = BigInt(value.d);
+  } else if (value.type === 'approximate' && value.value >= 0 && value.value <= 1) {
+    const [mantissa, exponent = '0'] = String(value.value).split('e');
+    const fractionLength = (mantissa.split('.')[1] ?? '').length - Number(exponent);
+    numerator = BigInt(mantissa.replace('.', '')) * 10n ** BigInt(Math.max(0, -fractionLength));
+    denominator = 10n ** BigInt(Math.max(0, fractionLength));
+  } else throw new RangeError('Use a probability between 0 and 1.');
+  if (numerator < 0n || numerator > denominator) throw new RangeError('Use a probability between 0 and 1.');
+  // Denominators reconstructed from subnormal decimal inputs can exceed 1e308.
+  const ratio = part => Number.isFinite(Number(denominator)) ? Number(part) / Number(denominator) :
+    Number((part * 10n ** 324n / denominator).toString() + 'e-324');
+  return { numerator, denominator, lower: ratio(numerator), upper: ratio(denominator - numerator) };
+}

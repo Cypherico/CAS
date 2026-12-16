@@ -10,6 +10,23 @@ const value = (source, options = {}) => calculate({ source, ...options }).result
 const text = (source, options) => format(value(source, options));
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-11, actual + ' differs from ' + expected);
 
+test('solve uses the active angle mode for closed trigonometric coefficients and targets', () => {
+  const equation = 'solve(sin(40)=1.51*sin(x),x)';
+  const bounded = equation + '|0<x<90';
+  const settings = { angle: 'degree' };
+  const principal = Math.asin(Math.sin(40 * Math.PI / 180) / 1.51) * 180 / Math.PI;
+  const result = calculate({ source: bounded, settings });
+  assert.equal(result.result.op, '=');
+  close(result.result.right.value, principal);
+  assert.equal(result.notice, '');
+  close(value(equation + '|0<x<pi/2', { settings: { angle: 'radian' } }).right.value,
+    Math.asin(Math.sin(40) / 1.51));
+  assert.equal(text(bounded, { settings: { ...settings, mode: 'exact' } }), 'x=arcsin(sin(40)/(151/100))');
+  assert.equal(text(equation + '|90<x<150', { settings }), 'false');
+  const scaled = value('solve(sin(40)*sin(x)=0.3,x)|0<x<90', { settings });
+  close(scaled.right.value, Math.asin(0.3 / Math.sin(40 * Math.PI / 180)) * 180 / Math.PI);
+});
+
 test('nSolve handles transcendental equations, guesses, both bound signatures and postfix constraints', () => {
   close(value('nSolve(cos(x)=x,x=1,0,2)').value, 0.7390851332151607);
   close(value('nSolve(2^x=9,x,0)').value, Math.log2(9));
@@ -18,7 +35,7 @@ test('nSolve handles transcendental equations, guesses, both bound signatures an
   close(value('solve(cos(x)=x,x=1)').right.value, 0.7390851332151607);
   const automatic = calculate({ source: 'solve(cos(x)=x,x)' });
   close(automatic.result.right.value, 0.7390851332151607);
-  assert.match(automatic.notice, /one candidate/);
+  assert.match(automatic.notice, /derived bounds/);
   assert.equal(text('nSolve(1/x=0,x,-1,1)'), '"no solution found"');
   assert.throws(() => text('nSolve(x^2=4,x,4,1)'), /ordered bounds/);
   assert.throws(() => text('nSolve(x^2=4,x) | 1<=y<=10'), /solution variable/);
@@ -162,4 +179,107 @@ test('integer powers of a single term isolate both signs', () => {
     assert.ok(squared.includes(branch), squared);
   }
   assert.ok(!squared.includes('(x='), squared);
+});
+
+test('solve enumerates roots in derived bounds for an affine trend plus trigonometric terms', () => {
+  const solve = source => {
+    const result = calculate({ source });
+    assert.match(result.notice, /derived bounds/);
+    const roots = branch => branch.op === 'or'
+      ? [...roots(branch.left), ...roots(branch.right)] : [branch.right.value];
+    return roots(result.result);
+  };
+  const expected = [-3.790988534067962, 0, 3.790988534067962];
+  for (const source of ['solve(4sin(x/2)-x=0,x)', 'solve(x=4sin(x/2),x)', 'solve(4sin((x-9)/2)=x-9,x)']) {
+    const shift = source.includes('x-9') ? 9 : 0;
+    const roots = solve(source);
+    assert.equal(roots.length, 3);
+    roots.forEach((root, i) => close(root, expected[i] + shift));
+  }
+  close(value('nSolve(4sin(x/2)-x=0,x)').value, 0);
+});
+
+test('solve searches beyond one candidate across nonpolynomial equation families', () => {
+  const roots = solution => solution.op === 'or'
+    ? [...roots(solution.left), ...roots(solution.right)] : [solution.right.value];
+  // exp(x)=4x² has one negative crossing and two positive crossings,
+  // as follows by studying the derivative of x-2*ln(abs(x))-ln(4).
+  const expected = [-0.407776709404, 0.714805912363, 4.30658472822];
+  for (const [source, scale] of [
+    ['solve(exp(x)=4*x^2,x)', 1],
+    ['solve((exp(x)-4*x^2)^2=0,x)', 1],
+    ['solve(exp(x/1000)=4*(x/1000)^2,x)', 1000],
+  ]) {
+    const found = roots(value(source)).map(x => x / scale);
+    assert.equal(found.length, expected.length);
+    found.forEach((x, i) => close(x, expected[i]));
+  }
+  const logarithmic = roots(value('solve(ln(x)=x-2,x)'));
+  assert.equal(logarithmic.length, 2);
+  assert.ok(logarithmic[0] > 0 && logarithmic[0] < 1 && logarithmic[1] > 1);
+  logarithmic.forEach(x => close(Math.log(x), x - 2));
+  // x=1 solves the reduced equality but both logarithms are undefined there.
+  assert.equal(text('solve(ln(x^2-1)=ln(3*x-3),x)'), 'x=2');
+  const rational = roots(value('solve(1/(x-.333)=exp(x),x)'));
+  assert.equal(rational.length, 1);
+  assert.ok(rational[0] > .333);
+  close(1 / (rational[0] - .333), Math.exp(rational[0]));
+});
+
+test('solve resolves clustered crossings without reporting a nearby strict minimum as a root', () => {
+  const source = level => 'solve(exp(-(x-.333)^2)=' + level + '+1e-6*(x-.333)^2,x)';
+  const solution = value(source('.999999999'));
+  assert.equal(solution.op, 'or');
+  const found = [solution.left.right.value, solution.right.right.value];
+  assert.ok(found[0] < .333 && found[1] > .333);
+  for (const x of found) {
+    const distanceSquared = (x - .333) ** 2;
+    assert.ok(Math.abs(Math.expm1(-distanceSquared) - 1e-6 * distanceSquared + 1e-9) < 1e-15);
+  }
+  const absent = calculate({ source: source('1.000000001') });
+  assert.match(absent.notice, /No solution was resolved/);
+  assert.equal(absent.result.op, '=');
+});
+
+test('exact mode can explicitly request numerical candidates', () => {
+  const request = { source: 'solve(exp(x)=4*x^2,x)', settings: { mode: 'exact' } };
+  assert.match(calculate(request).notice, /exact solution could not be resolved/);
+  const approximate = calculate({ ...request, forceApproximate: true });
+  assert.match(approximate.notice, /several scales/);
+  assert.equal(approximate.result.op, 'or');
+});
+
+test('exact polynomial solving and factoring accept variable-independent logarithmic coefficients', () => {
+  const radical = 'sqrt(12/(1+ln(2)))';
+  const expected = 'p=-' + radical + ' or p=' + radical;
+  assert.equal(text('factor(p^2+p^2*ln(2),p)'), 'p^2*(1+ln(2))');
+  for (const equation of ['p^2+p^2*ln(2)=12', '(1+ln(2))*p^2=12',
+    'p^2+integral(p^2/x,x,p,2p)=12']) {
+    const { result, notice } = calculate({ source: 'solve(' + equation + ',p)' });
+    assert.equal(format(result), expected);
+    assert.equal(notice, '');
+    assert.equal(text('solve(' + equation + ',p)|p>0'), 'p=' + radical);
+  }
+  assert.equal(text('solve((ln(1/2)-1)*x^2=3,x)'), 'false');
+  assert.equal(text('solve(ln(x)*x^2=2,x)').includes('sqrt(2/ln(x))'), false);
+  const approximate = text('solve(p^2+p^2*ln(2)=12,p)', { forceApproximate: true });
+  assert.equal(approximate, 'p=-2.66221586461 or p=2.66221586461');
+  assert.equal(text('solve(ln(a)*x^2=2,x)|a=1'), 'false');
+});
+
+test('real solve uses injectivity and preserves the individual logarithm domains', () => {
+  assert.equal(text('solve(exp(x)=exp(x^2),x)'), 'x=0 or x=1');
+  assert.equal(text('solve((1/2)^x=(1/2)^(x^2),x)'), 'x=0 or x=1');
+  assert.equal(text('solve(ln(x+1)+ln(x+2)=0,x)'), 'x=(sqrt(5)-3)/2');
+  assert.equal(text('solve(ln(x+1)+ln(x+2)=0,x)|-3<x<-2'), 'false');
+  assert.equal(text('solve(ln(x+1)-ln(2*x-1)=0,x)'), 'x=2');
+});
+
+test('matching trigonometric waves with phase shifts yield exact interval solutions', () => {
+  const equation = 'solve(sin(x+pi/4)=sin(2*x),x)';
+  assert.match(text(equation), /n1/);
+  assert.equal(text(equation + '|0<=x<2*pi'), 'x=(1/4)*pi or x=(11/12)*pi or x=(19/12)*pi');
+  assert.equal(text('solve(sin(x+45)=sin(2*x),x)|0<=x<360', { settings: { angle: 'degree' } }),
+    'x=45 or x=165 or x=285');
+  assert.equal(text('solve(cos(x+pi)=cos(x),x)|0<=x<2*pi'), 'x=(1/2)*pi or x=(3/2)*pi');
 });

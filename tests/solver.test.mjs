@@ -248,3 +248,53 @@ test('stationary solving cancels total trig terms and keeps roots of mixed produ
   assert.equal(format(result), 'p=pi or p=2*pi');
   assert.equal(notice, '');
 });
+
+
+test('rational powers isolate both real branches through shifts and domain restrictions', () => {
+  assert.equal(text('solve(x^(2/3)-2=0,x)', { mode: 'exact' }), 'x=-2*sqrt(2) or x=2*sqrt(2)');
+  assert.equal(text('solve((x+1)^(2/3)-2=0,x)'), 'x=-2*sqrt(2)-1 or x=2*sqrt(2)-1');
+  assert.equal(text('solve(x^(2/3)-2=0,x)|0<x<3'), 'x=2*sqrt(2)');
+  assert.equal(text('solve(x^(2/3)=0,x)'), 'x=0');
+  assert.equal(text('solve(x^(2/3)+2=0,x)'), 'false');
+  assert.equal(text('solve(x^(3/2)+2=0,x)'), 'false');
+  assert.equal(text('solve(x^(3/2)-8=0,x)'), 'x=4');
+  assert.equal(text('solve(x^(3/5)+8=0,x)'), 'x=-32');
+  assert.equal(text('solve(x^(-2/3)-1/4=0,x)'), 'x=-8 or x=8');
+  assert.equal(text('solve(x^(-1/3)=0,x)'), 'false');
+  assert.equal(text('solve(x^(2/3)-a=0,x)|a=-1'), 'false');
+  assert.equal(text('solve(x^(2/3)-a=0,x)|a=4'), 'x=-8 or x=8');
+  assert.equal(text('solve(x^(2/3)-2<=0,x)'), 'x≥-2*sqrt(2) and x≤2*sqrt(2)');
+  assert.equal(text('solve(2-x^(2/3)<0,x)'), 'x<-2*sqrt(2) or x>2*sqrt(2)');
+  assert.equal(text('solve(x^(3/2)>-2,x)'), 'x≥0');
+  assert.equal(text('solve(x^(3/5)<-8,x)'), 'x<-32');
+  for (let k = 2; k <= 8; k++) {
+    const target = k*k;
+    const cube = k*k*k;
+    assert.equal(text('solve((x+1)^(2/3)-'+target+'=0,x)'), 'x='+(-cube-1)+' or x='+(cube-1));
+  }
+});
+
+test('Newton updates simplify exact powers and retain the singularity at zero', () => {
+  const definitions = 'define f(x)=x^(2/3)-2:define df(x)=d(f(x),x):define n(x)=x-f(x)/df(x):';
+  const first = calculate({ source: definitions + 'n(2)' });
+  assert.equal(format(first.result), '3*2^(1/3)-1');
+  const second = calculate({ source: 'n(ans)', variables: first.variables, ans: first.result }).result;
+  const nested = result(definitions + 'n(n(2))');
+  const expected = 3*Math.cbrt(3*Math.cbrt(2)-1)-(3/2)*Math.cbrt(2)+1/2;
+  for (const value of [second, nested]) {
+    assert.equal(format(value), '(-3/2)*2^(1/3)+3*(3*2^(1/3)-1)^(1/3)+1/2');
+    const converted = calculate({ source: 'ans', ans: value, forceApproximate: true }).result;
+    assert.ok(Math.abs(real(converted)-expected) < 1e-13);
+  }
+  assert.equal(text(definitions + 'n(0)'), 'undef');
+  assert.equal(text('x^(2/3)/x^(-1/3)'), 'x^(2/3)/x^(-1/3)');
+  assert.equal(text('(-2)^(2/3)/(-2)^(-1/3)'), '-2');
+});
+
+test('inverse trig returns the same exact boundaries for reciprocal and rationalized radicals', () => {
+  const exactBounds = 'x=(-3/4)*pi or x=(-1/4)*pi or x=(5/4)*pi';
+  assert.equal(text('solve(sin(x)=-1/sqrt(2),x)|-pi<=x<5'), exactBounds);
+  assert.equal(text('solve(sin(x)=-sqrt(2)/2,x)|-pi<=x<5'), exactBounds);
+  assert.equal(text('solve(tan(x)=1/sqrt(3),x)|0<=x<pi'), 'x=(1/6)*pi');
+  assert.equal(text('solve(cos(x)=1/sqrt(2),x)|0<=x<2*pi'), 'x=(1/4)*pi or x=(7/4)*pi');
+});

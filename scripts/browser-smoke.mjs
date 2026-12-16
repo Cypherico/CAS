@@ -98,7 +98,17 @@ try {
   const menu = page.locator('#menu-panel');
   const select = label => menu.getByRole('button', { name: label, exact: true }).click();
   const options = async (name, option) => {
-    if (name === 'Document') await keypad('file');
+    if (name === 'Document') {
+      await keypad('file');
+      if (option === 'Document Settings…') {
+        await select('7 Settings & Status');
+        await select('2 ' + option);
+        return;
+      }
+      await select('1 File');
+      await select((option === 'New Document' ? '1 ' : '4 ') + option);
+      return;
+    }
     else if (name === 'Display') await page.getByRole('button', { name: 'Display options' }).click();
     else if (name === 'Home') await keypad('home');
     else {
@@ -107,6 +117,14 @@ try {
     }
     await select(option);
   };
+
+  await entry.fill('normCdf(-∞,0,0,1)');
+  await entry.evaluate(input => {
+    input.value = '';
+    input.dispatchEvent(new Event('selectionchange'));
+    input.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward', bubbles: true }));
+  });
+  assert.equal(await entry.inputValue(), '', 'An early selection event restored the previous expression');
 
   await entry.fill('x+2');
   await keypad('right-paren');
@@ -178,14 +196,14 @@ try {
   await entry.press('Enter');
   await result('5').waitFor();
   await keypad('file');
-  await select('Insert');
-  await select('1 Calculator');
+  await select('4 Insert');
+  await select('3 Calculator');
   await entry.fill('a+2');
   await entry.press('Enter');
   await result('7').waitFor();
   await keypad('file');
-  await select('Insert');
-  await select('Problem');
+  await select('4 Insert');
+  await select('1 Problem');
   await entry.fill('a+2');
   await entry.press('Enter');
   await result('a+2').waitFor();
@@ -200,6 +218,34 @@ try {
   const chord = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform) ? 'Meta+m' : 'Control+m');
   const cursor = () => entry.evaluate(input => [input.selectionStart, input.selectionEnd]);
   const modifier = chord.split('+')[0];
+  await entry.fill('');
+  await keypad('exp');
+  assert.equal(await entry.inputValue(), 'e^(□)');
+  assert.equal(await page.locator('#template-preview msup .euler-constant').textContent(), 'e');
+  assert.equal(await page.locator('#key-exp sup').textContent(), 'x');
+  await entry.fill('');
+  await keypad('ctrl');
+  await keypad('exp');
+  assert.equal(await entry.inputValue(), 'ln()');
+  await entry.fill('');
+  await keypad('pi');
+  assert.equal(await menu.getAttribute('aria-label'), 'Pi Symbols');
+  await select('π');
+  assert.equal(await entry.inputValue(), 'π');
+  await keypad('ctrl');
+  await keypad('pi');
+  assert.equal(await menu.getAttribute('aria-label'), 'Symbols');
+  await page.keyboard.press('Escape');
+  await page.locator('#key-pi').click({ modifiers: [modifier] });
+  assert.equal(await menu.getAttribute('aria-label'), 'Symbols');
+  await select('e');
+  assert.equal(await entry.inputValue(), 'πe');
+  await entry.dispatchEvent('keydown', {
+    key: 'π', bubbles: true, cancelable: true, metaKey: modifier === 'Meta',
+    altKey: modifier === 'Meta', ctrlKey: modifier === 'Control',
+  });
+  assert.equal(await menu.getAttribute('aria-label'), 'Symbols');
+  await page.keyboard.press('Escape');
   await entry.fill('');
   await page.keyboard.down(modifier);
   assert.equal(await page.locator('#key-ctrl').evaluate(key => key.classList.contains('keyboard-pressed')), true);
@@ -297,6 +343,7 @@ try {
   await entry.fill('linSolve(system(x+y=3,x-y=1),{x,y})→examcoeff:examcoeff[1]+10*examcoeff[2]');
   await entry.press('Enter');
   await page.locator('#history .calculation').last().getByRole('button', { name: 'Recall result 12', exact: true }).waitFor();
+
 
   await entry.fill('');
   const fraction = () => entry.press(modifier + '+/');
@@ -634,6 +681,23 @@ try {
   await entry.press('Enter');
   await page.locator('#history .calculation').nth(beforeLimit)
     .getByRole('button', { name: 'Recall result ∞', exact: true }).waitFor();
+  const integralBesideBracket = '∫[p,2p](p^2/x,x)';
+  await entry.fill(integralBesideBracket + '/()p^(2)+' + integralBesideBracket);
+  await entry.evaluate((input, at) => input.setSelectionRange(at, at), integralBesideBracket.length + 3);
+  await entry.press('Backspace');
+  assert.equal(await entry.inputValue(), integralBesideBracket + '/(p^(2)+' + integralBesideBracket);
+
+  for (const [expression, answer] of [
+    [integralBesideBracket + '/(p^2+' + integralBesideBracket + ')', 'ln(2)/(1+ln(2))|p≠0'],
+    ['ans|p=0', 'undef'],
+    ['solve(p^2+p^2*ln(2)=12,p)|p>0', 'p=sqrt(12/(1+ln(2)))'],
+  ]) {
+    await entry.fill(expression);
+    await entry.press('Enter');
+    await page.locator('#history .calculation').last()
+      .getByRole('button', { name: 'Recall result ' + answer, exact: true }).waitFor();
+  }
+
   await entry.fill('∫[0,2](x,x)');
   await entry.press('Backspace');
   assert.equal(await entry.inputValue(), '∫[0,2](x,□)');
@@ -1276,19 +1340,20 @@ try {
   await entry.press('Enter');
   await page.locator('#history .calculation').last().getByRole('button', { name: 'Recall result 473', exact: true }).waitFor();
   if (live) await context.setOffline(false);
-  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.document.problems[0].pages[0].ans.n === '473', storageKey);
+  await page.waitForFunction(key => JSON.parse(sessionStorage.getItem(key))?.document.problems[0].pages[0].ans.n === '473', storageKey);
   const recoveryTab = await context.newPage();
   await recoveryTab.goto(url);
-  await recoveryTab.getByRole('button', { name: 'Recall result 473', exact: true }).waitFor();
   const recoveryTabEntry = recoveryTab.getByRole('textbox', { name: 'Expression', exact: true });
-  await entry.fill('22+33');
-  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.input === '22+33', storageKey);
+  await recoveryTabEntry.waitFor();
+  assert.equal(await recoveryTabEntry.inputValue(), '');
+  assert.equal(await recoveryTab.locator('#history .calculation').count(), 0);
+  assert.equal(await recoveryTab.locator('#pages [data-page]').count(), 1);
   await recoveryTabEntry.fill('123+456');
-  await recoveryTab.getByText('Another tab saved a browser document.', { exact: false }).waitFor();
-  assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).input, storageKey), '22+33');
   await recoveryTab.close();
+  await entry.fill('22+33');
+  await page.waitForFunction(key => JSON.parse(sessionStorage.getItem(key))?.input === '22+33', storageKey);
   await entry.fill('');
-  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.input === '', storageKey);
+  await page.waitForFunction(key => JSON.parse(sessionStorage.getItem(key))?.input === '', storageKey);
 
   const alternatePlatform = await context.newPage();
   const otherOs = chord === 'Meta+m' ? 'Linux x86_64' : 'MacIntel';
@@ -1300,7 +1365,7 @@ try {
   assert.equal(await alternatePlatform.locator('#entry').inputValue(), 'solve()');
   await alternatePlatform.close();
   const closePages = await context.newPage();
-  await closePages.addInitScript(key => localStorage.removeItem(key), storageKey);
+  await closePages.addInitScript(key => sessionStorage.removeItem(key), storageKey);
   await closePages.goto(url);
   const closeEntry = closePages.getByRole('textbox', { name: 'Expression', exact: true });
   await closeEntry.fill('4→d');
@@ -1311,9 +1376,7 @@ try {
     await closePages.locator('#menu-panel').getByRole('button', { name: label, exact: true }).click();
   }
   async function closeTab(label) {
-    const button = closePages.getByRole('button', { name: label, exact: true });
     const close = closePages.getByRole('button', { name: 'Close page ' + label, exact: true });
-    await button.hover();
     assert.equal(await close.evaluate(button => getComputedStyle(button).opacity), '1');
     await close.click();
   }
@@ -1330,9 +1393,47 @@ try {
   await closeEntry.fill('d[d](d^2)');
   await closeEntry.press('Enter');
   await closePages.getByRole('button', { name: 'Recall result 8', exact: true }).waitFor();
+  const docKey = closePages.locator('#key-file');
+  await docKey.click();
+  await closePages.keyboard.press('4');
+  await closePages.keyboard.press('4');
+  await closePages.getByRole('button', { name: '1.2 Graphs', exact: true }).waitFor();
+  await docKey.click();
+  await closePages.locator('#key-4').click();
+  await closePages.locator('#key-3').click();
+  await closePages.getByRole('button', { name: '1.3 Calculator', exact: true }).waitFor();
+  await docKey.click();
+  for (const key of ['4', '2', '4']) await closePages.keyboard.press(key);
+  await closePages.getByRole('button', { name: '1.4 Lists & Spreadsheet', exact: true }).waitFor();
+  await closePages.keyboard.press(modifier + '+i');
+  await closePages.keyboard.press('5');
+  await closePages.getByRole('button', { name: '1.5 Data & Statistics', exact: true }).waitFor();
+  await docKey.click();
+  for (const key of ['5', '6']) await closePages.keyboard.press(key);
+  assert.equal(await closePages.locator('#pages [data-page]').count(), 4);
+  await docKey.click();
+  for (const key of ['4', '1']) await closePages.keyboard.press(key);
+  await closePages.getByRole('button', { name: '2.1 Calculator', exact: true }).waitFor();
+  await closePages.locator('#key-ctrl').click();
+  await docKey.click();
+  await closePages.keyboard.press('a');
+  await closePages.getByRole('button', { name: '2.2 Python', exact: true }).waitFor();
+  const pageIndicator = closePages.locator('#page-indicator');
+  await closePages.getByRole('button', { name: 'Previous page', exact: true }).click();
+  assert.equal(await pageIndicator.textContent(), '2.1');
+  await closePages.keyboard.press(modifier + '+ArrowLeft');
+  assert.equal(await pageIndicator.textContent(), '1.4');
+  await docKey.click();
+  await closePages.keyboard.press('3');
+  await closePages.locator('#menu-panel').getByRole('button', { name: 'Next Page', exact: true }).click();
+  assert.equal(await pageIndicator.textContent(), '2.1');
+  await closePages.locator('#key-ctrl').click();
+  await closePages.locator('#key-right').click();
+  assert.equal(await pageIndicator.textContent(), '2.2');
+  assert.ok(await closePages.locator('.page-step[data-action="next-page"]').isDisabled());
   await closePages.close();
   const dataPage = await context.newPage();
-  await dataPage.addInitScript(key => localStorage.removeItem(key), storageKey);
+  await dataPage.addInitScript(key => sessionStorage.removeItem(key), storageKey);
   dataPage.setDefaultTimeout(5000);
   dataPage.on('pageerror', error => errors.push(error.message));
   await dataPage.goto(url);
@@ -1543,6 +1644,17 @@ try {
   await dataPage.locator('#menu-panel .menu-active').getByRole('button', { name: 'Run', exact: true }).click();
   await dataPage.locator('#menu-panel .menu-active').getByRole('button', { name: 'Run', exact: true }).click();
   assert.match(await pythonOutput.textContent(), /execution limit/);
+  await dataPage.getByRole('button', { name: '1.1 Calculator', exact: true }).click();
+  const newtonEntry = dataPage.locator('#entry');
+  for (const [expression, answer, forceApproximate] of [
+    ['solve(x^(2/3)-2=0,x)', 'x=-2*sqrt(2) or x=2*sqrt(2)'],
+    ['define f(x)=x^(2/3)-2:define df(x)=d(f(x),x):define n(x)=x-f(x)/df(x):n(2)', '3*2^(1/3)-1'],
+    ['n(ans)', '2.8282862289', true],
+  ]) {
+    await newtonEntry.fill(expression);
+    await newtonEntry.press(forceApproximate ? modifier + '+Enter' : 'Enter');
+    await dataPage.getByRole('button', { name: 'Recall result ' + answer, exact: true }).waitFor();
+  }
   await dataPage.close();
   assert.deepEqual(errors, []);
   console.log('Browser workflow checks passed.');

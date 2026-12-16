@@ -31,7 +31,9 @@ const y2019 = questions(2019, [
   ['B1a', 'Differentiate Gaussian-weighted polynomial', [check('d('+bump+',x)|x=2', -12*Math.exp(-4))], 'Point check for the symbolic first derivative.'],
   ['B1bi', 'Classify a stationary point', [check('d('+bump+',x,2)|x=0', 2)]],
   ['B1bii', 'Find both global maximum locations and value', [check('solve(d('+bump+',x)=0,x)', 'x=-1 or x=0 or x=1'), check(bump+'|x=1', 1/Math.E)], 'Compare the function at the stationary points to identify the maxima.'],
-  ['B1biii', 'Vertical translation and x-axis intersection threshold', [], 'Requires comparing the translated global maximum with zero.'],
+  ['B1biii', 'Strict negativity under vertical translation', [
+    check('define f(x)='+bump+':solve(d+f(1)=0,d)', 'd=-e^(-1)'),
+  ], 'Use the global maximum from the preceding part. Strict negativity includes only d below the threshold.'],
   ['B1ci', 'Horizontal tangent at negative stationary point', [check('tangentLine('+bump+',x,-1)', 1/Math.E)]],
   ['B1cii', 'Area between curve and horizontal tangent', [check('round(integral(1/e-'+bump+',x,-1,1),4)', 0.3568)]],
   ['B1d', 'Nearest point on Gaussian-weighted curve', [check('round(nfMin(sqrt(m^2+(e-m^2*exp(-m^2))^2),m,0,1),3)', 0.783), check('define dist(m)=sqrt(m^2+(e-m^2*exp(-m^2))^2):round(dist(nfMin(dist(m),m,0,1)),3)', 2.511)]],

@@ -20,8 +20,8 @@ alternative('A5','First Newton iterate','Differentiate and substitute into the N
   'Cancel the common exponential factor by hand to obtain 1+a−2e^a.',
   check('define f(x)=e^(-x)-2:approx((x-f(x)/d(f(x),x))-(1+x-2*e^x))|x=2',0));
 alternative('A6','Invert a translated exponential','Swap the input and output and solve with the domain x>3.',
-  'Isolate the exponential and convert to a logarithm, then verify the inverse composition.',
-  check('define f(x)=2^(x-1)+3:f(log(2*7-6,2))',7));
+  'Read the inverse rule and its domain from the returned equation and inequality.',
+  check('solve(2^(x-1)+3=y,x)','y-3>0 and x=log(y-3, 2)+1'));
 reasoning('A7','Locate a zero from two plots','Read the sign change of f+g from the supplied graphs.');
 full('A8','Identify an invalid log quotient rule','Solve the original exponential equation and compare the claimed intermediate identity.',
   check('nSolve((3/4)^x=3,x,-6,0)', Math.log(3)/Math.log(3/4)));

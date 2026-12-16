@@ -159,11 +159,15 @@ partial('B5aii', 'Sketch a function on a restricted domain', 'Plot f+g over [1/3
 alternative('B5b', 'Parameterized x-intercept', 'Solve the rational equation under x>1−k.',
   'The substitution u=x−1+k reduces to an exact single positive root.',
   check('solve(1-1/u^2=0 and u>0,u)', 'u=1'));
-partial('B5c', 'Ranges of an inverse-function pair', 'Determine endpoint behavior and combine it with strict monotonicity.',
-  'Shift to u=x−1+k for f, then combine the endpoint limits with strict monotonicity. For g, remove the finite vertical shift before taking either limit. The horizontal asymptote is y=1−k.',
+alternative('B5c', 'Ranges of an inverse-function pair', 'Determine endpoint behavior and combine it with strict monotonicity.',
+  'Set u=x−1+k>0 for f. For g, v=sqrt(1−x) decreases from infinity to zero, and 1/v decreases in v. The four one-sided limits exclude both finite asymptotes and give the ranges (−∞,1) and (1−k,∞).',
   check('limit(1-1/u^2,u,0,1)','-∞'),
   check('limit(1-1/u^2,u,∞)','1'),
-  check('limit(1/sqrt(1-x),x,1,-1)','∞'));
+  check('limit(1/sqrt(1-x),x,1,-1)','∞'),
+  check(inversePair+'limit(g(x),x,1,-1)','∞'),
+  check(inversePair+'limit(g(x),x,-∞)','1-k'),
+  check('solve(d(1-1/u^2,u)>0 and u>0,u)', 'u>0'),
+  check('solve(d(1/v,v)<0 and v>0,v)', 'v>0'));
 alternative('B5di', 'Derive the inverse rule with a parameter', 'Solve for the input and choose the positive radical branch.',
   'Clear the denominator and use u=x−1+k. The domain selects the positive radical before undoing the translation. The exact solver supplies both conditional branches.',
   check('solve((1-y)*u^2=1,u)','1-y≠0 and (1/(1-y)≥0 and (u=-sqrt(1/(1-y)) or u=sqrt(1/(1-y))))'),

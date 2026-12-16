@@ -1,5 +1,7 @@
 import { catalog, commands } from '../core/engine.mjs';
 
+import { reservedWords } from '../core/parser.mjs';
+
 const pairs = { '(': ')', '[': ']', '{': '}' };
 const closers = Object.values(pairs);
 const openers = Object.fromEntries(Object.entries(pairs).map(([open, close]) => [close, open]));
@@ -47,7 +49,7 @@ export function correctCommandSpelling(source, variables = {}, { definitions = t
     if (keywords.has(offset)) return 'define';
     if (!identifier.test(text)) return text;
     const key = text.toLowerCase();
-    if (Object.hasOwn(variables, key) || Object.hasOwn(commands, key) || declarations.has(key) ||
+    if (reservedWords.has(key) || Object.hasOwn(variables, key) || Object.hasOwn(commands, key) || declarations.has(key) ||
         !/^\s*\(/.test(source.slice(offset + text.length))) return text;
     const matches = callNames.filter(name => oneSpellingEdit(key, name));
     if (matches.length !== 1) return text;

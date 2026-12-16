@@ -1,10 +1,13 @@
 import { exact, numeric, real } from '../core/numbers.mjs';
 import { approximateValue, collectExactSum, combine, constant, operation, squareRoot, truth, zero } from '../core/values.mjs';
+import { trig as evaluateTrig, trigNames } from '../calculus/numeric-functions.mjs';
 
 const one = exact(1n), minusOne = exact(-1n);
 const negate = value => combine('*', minusOne, value);
-const approximateScalar = value => approximateValue(value, (name, args) =>
-  name === 'sqrt' ? squareRoot(args[0]) : { type: 'function', name, args });
+const approximateScalar = (value, angle) => approximateValue(value, (name, args, radians) => {
+  if (angle && trigNames.has(name) && numeric(args[0])) return evaluateTrig(name, args[0], radians ? 'radian' : angle);
+  return name === 'sqrt' ? squareRoot(args[0]) : { type: 'function', name, args };
+});
 
 function specialInverseAngle(name, target, magnitude, halfTurn) {
   let coefficient = one, radical = target;
@@ -12,9 +15,15 @@ function specialInverseAngle(name, target, magnitude, halfTurn) {
   if (target.op === '/' && target.right.type === 'exact' && !zero(target.right)) {
     [coefficient, radical] = [combine('/', one, target.right), target.left];
   }
-  if (coefficient.type !== 'exact' || radical.type !== 'function' || radical.name !== 'sqrt' ||
-      radical.args[0].type !== 'exact') return null;
-  const squared = combine('*', combine('^', coefficient, exact(2n)), radical.args[0]);
+  if (coefficient.type !== 'exact') return null;
+  const isExactRadical = value => value.type === 'function' && value.name === 'sqrt' && value.args[0].type === 'exact';
+  const square = value => combine('^', value, exact(2n));
+  let squared;
+  if (isExactRadical(radical)) {
+    squared = combine('*', square(coefficient), radical.args[0]);
+  } else if (radical.op === '/' && radical.left.type === 'exact' && isExactRadical(radical.right)) {
+    squared = combine('/', square(combine('*', coefficient, radical.left)), radical.right.args[0]);
+  } else return null;
   const key = squared.n + '/' + squared.d;
   const angles = name === 'tan' ? { '1/3': 30, '1/1': 45, '3/1': 60 }
     : name === 'sin' ? { '1/4': 30, '1/2': 45, '3/4': 60 }
@@ -143,14 +152,38 @@ export function removeNonzeroFactors(equation) {
 }
 
 // Isolate supported operations and retain the conditions for real branches.
-export function isolateElementary(equation, variable, settings, integerParameter) {
+export function isolateElementary(equation, variable, settings, integerParameter, onInversion = () => {}) {
   if (equation.type !== 'operation' || equation.op !== '=') return null;
+  const angleMode = settings.angle ?? 'radian';
   function isolate(value, target, transformed = false) {
     if (value.type === 'symbol' && value.name === variable.name) {
       const exactSymbolicTarget = target.type === 'symbol' ||
         (target.type === 'constant' && ['pi', 'e'].includes(target.name)) ||
         (target.type === 'operation' && ['+', '-', '*', '/', '^'].includes(target.op));
       return transformed || exactSymbolicTarget ? operation('=', variable, target) : null;
+    }
+    if (value.op === '^' && value.right.type === 'exact' && value.right.d !== '1' &&
+        contains(value.left, variable) && realParameter(target)) {
+      onInversion(value);
+      const p = BigInt(value.right.n), q = BigInt(value.right.d);
+      if (p < -64n || p > 64n || q > 64n) return null;
+      const evenNumerator = p % 2n === 0n;
+      const nonnegativeBase = q % 2n === 0n;
+      const nonnegativeTarget = evenNumerator || nonnegativeBase;
+      const domain = combine(nonnegativeTarget ? (p < 0n ? '>' : '≥') : '≠', target, exact(0n));
+      if ((nonnegativeTarget || p < 0n) && domain.type === 'boolean' && !domain.value) return domain;
+      let inverse = combine('^', target, exact(q, p));
+      if ((p === 2n || p === -2n) && inverse.op === '^') {
+        try { inverse = squareRoot(combine('^', target, exact(p > 0n ? q : -q))); }
+        catch (error) { if (!(error instanceof RangeError)) throw error; }
+      }
+      const positive = isolate(value.left, inverse, true);
+      if (!positive) return null;
+      const twoBranches = evenNumerator && !zero(inverse);
+      const negative = twoBranches ? isolate(value.left, negate(inverse), true) : null;
+      if (twoBranches && !negative) return null;
+      const roots = negative ? disjoin(negative, positive) : positive;
+      return (nonnegativeTarget || p < 0n) && domain.type !== 'boolean' ? operation('and', domain, roots) : roots;
     }
     if (value.type === 'operation' && value.op === '^' && contains(value.left, variable) &&
         !contains(value.right, variable) && numeric(value.right) &&
@@ -185,10 +218,11 @@ export function isolateElementary(equation, variable, settings, integerParameter
     }
     if (value.type === 'function' && value.args.length >= 1) {
       const trig = ['sin', 'cos', 'tan'].includes(value.name);
-      const evaluated = trig ? approximateScalar(target) : target;
+      const evaluated = trig ? approximateScalar(target, angleMode) : target;
       const symbolicTangent = value.name === 'tan' && !numeric(evaluated) && !contains(target, variable);
       const arg = value.args[0];
       if (!contains(arg, variable)) return null;
+      onInversion(value);
       if (value.name === 'ln' || value.name === 'log') {
         if (!realParameter(target)) return null;
         const base = value.name === 'ln' ? constant('e') : value.args[1] ?? exact(10n);
@@ -235,7 +269,8 @@ export function isolateElementary(equation, variable, settings, integerParameter
         const isolatePhase = phase => coefficient ? operation('=', variable, combine('/', phase, coefficient))
           : isolate(arg, phase, true);
         let principal = specialInverseAngle(value.name, target, y, halfTurn) ??
-          { type: 'function', name: 'arc' + value.name, args: [numeric(target) || symbolicTangent ? target : evaluated] };
+          { type: 'function', name: 'arc' + value.name,
+            args: [numeric(target) || symbolicTangent || settings.mode === 'exact' ? target : evaluated] };
         if (zero(target)) principal = value.name === 'cos' ? quarterTurn : exact(0n);
         else if (value.name === 'cos' && atPositiveEnd) principal = exact(0n);
         else if (value.name === 'cos' && atNegativeEnd) principal = halfTurn;
@@ -279,7 +314,7 @@ export function isolateElementary(equation, variable, settings, integerParameter
     if (op === '+') return isolate(variableSide, combine('-', target, fixed), transformed);
     if (op === '-') return isolate(variableSide, leftHas ? combine('+', target, fixed) : combine('-', fixed, target), transformed);
     if (op !== '*' && !(op === '/' && leftHas)) return null;
-    const magnitude = approximateScalar(fixed);
+    const magnitude = approximateScalar(fixed, angleMode);
     if (!numeric(magnitude) || zero(magnitude)) return null;
     return isolate(variableSide, op === '*' ? combine('/', target, fixed) : combine('*', target, fixed), transformed);
   }

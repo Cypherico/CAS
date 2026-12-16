@@ -1,10 +1,10 @@
-import { emptyGeometry, emptyNotes, emptyPage, emptyProblem, emptyProgram, emptyWidget, newDocument } from './documents.mjs';
+import { emptyGeometry, emptyNotes, emptyPage, emptyProblem, emptyProgram, emptyWidget, newDocument, pageEntry } from './documents.mjs';
 import { emptySheet, emptyData } from '../spreadsheet/data.mjs';
 import { emptyGraph } from '../graphs/graph.mjs';
 
 export function createSession(document = newDocument()) {
   return { document, scratch: emptyProblem(), inScratch: false, problem: 0, page: 0,
-    input: '', start: 0, end: 0, picked: -1, latch: '', pending: null, undo: null, error: '', notice: '' };
+    ...pageEntry(document.problems[0].pages[0]), picked: -1, latch: '', pending: null, undo: null, error: '', notice: '' };
 }
 export const problemOf = state => state.inScratch ? state.scratch : state.document.problems[state.problem];
 export const pageOf = state => problemOf(state).pages[state.inScratch ? 0 : state.page];
@@ -50,11 +50,35 @@ function replaceActivePane(state, nextPane, variables = problemOf(state).variabl
   return replacePage(state, { ...page, panes }, variables);
 }
 
+// Keep live keystrokes in the editor. Snapshot them only at navigation or export.
+function captureDraft(state) {
+  const page = pageOf(state);
+  const { input, start, end } = state;
+  if (page.graph || page.sheet || page.data || page.python || page.notes || page.geometry || page.widget || page.program ||
+      (!input && !page.draft) || (page.draft?.input === input && page.draft.start === start && page.draft.end === end)) return state;
+  const updated = { ...page };
+  if (input) updated.draft = { input, start, end };
+  else delete updated.draft;
+  return replacePage(state, updated);
+}
+
+export function documentForFile(state) {
+  return state.inScratch ? state.document : captureDraft(state).document;
+}
+
+function activatePage(state) {
+  const { input, start, end } = pageEntry(pageOf(state));
+  return applyInput({ ...state, pending: null, undo: null, latch: '' }, input, start, end);
+}
+
 export function reduce(state, action) {
   const page = pageOf(state);
   const pane = activePaneOf(page);
   switch (action.type) {
-    case 'input': return applyInput(state, action.input.slice(0, 2048), action.start, action.end);
+    case 'input': {
+      if (action.input.length > 2048) return { ...state, error: 'Entry exceeds 2048 characters.' };
+      return applyInput(state, action.input, action.start, action.end);
+    }
     case 'selection': return { ...state, start: action.start, end: action.end, picked: -1 };
     case 'insert': {
       const left = action.start ?? state.start;
@@ -113,9 +137,9 @@ export function reduce(state, action) {
     case 'undo': return state.undo && !state.pending ?
       { ...replaceActivePane(state, { ...pane, history: state.undo }), picked: -1, undo: null } : state;
     case 'settings': return { ...state, document: { ...state.document, settings: action.settings } };
-    case 'scratch': return applyInput({ ...state, pending: null, inScratch: !state.inScratch, undo: null }, '', 0);
+    case 'scratch': return activatePage({ ...captureDraft(state), inScratch: !state.inScratch });
     case 'document': return { ...createSession(action.document), scratch: state.scratch };
-    case 'page': return applyInput({ ...state, inScratch: false, pending: null, problem: action.problem, page: action.page, undo: null }, '', 0);
+    case 'page': return activatePage({ ...captureDraft(state), inScratch: false, problem: action.problem, page: action.page });
     case 'closePage': {
       const problem = state.document.problems[action.problem];
       if (!problem?.pages[action.page]) return state;
@@ -125,11 +149,13 @@ export function reduce(state, action) {
       const next = { ...state, document: { ...state.document, problems } };
       if (state.problem !== action.problem) return next;
       if (state.page > action.page) return { ...next, page: state.page - 1 };
-      if (state.page !== action.page || state.inScratch) return next;
-      return applyInput({ ...next, page: Math.min(state.page, pages.length - 1), pending: null, latch: '', undo: null }, '', 0);
+      if (state.page !== action.page) return next;
+      next.page = Math.min(state.page, pages.length - 1);
+      return state.inScratch ? next : activatePage(next);
     }
     case 'addProblem': {
       if (state.document.problems.length >= 32) return { ...state, error: 'Problem limit reached.' };
+      state = captureDraft(state);
       const problems = [...state.document.problems, emptyProblem()];
       return applyInput({ ...state, document: { ...state.document, problems }, inScratch: false, pending: null,
         problem: problems.length - 1, page: 0, undo: null }, '', 0);
@@ -170,6 +196,7 @@ export function reduce(state, action) {
     case 'addPage': {
       const current = state.document.problems[state.problem];
       if (current.pages.length >= 32) return { ...state, error: 'Page limit reached.' };
+      state = captureDraft(state);
       const content = action.graph ? { graph: emptyGraph() } : action.sheet ? { sheet: emptySheet() } :
         action.data ? { data: { ...emptyData(), ...action.data } } : action.python ? { python: { source: '' } } :
         action.notes ? { notes: emptyNotes() } :

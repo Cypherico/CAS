@@ -13,6 +13,7 @@ Baseline revision 71017e8 passed all 870 Node tests and five live Chromium calcu
 | 5 | Intermediate arithmetic overflowed on representable normal distribution results. Browser reload discarded work, including during offline use. | Use stable normal standardization and quantile scaling. Recover one versioned local browser document with its active page, settings and Calculator draft. |
 | 6 | The examination inventory ended in 2025. | Add the 2026 standard and NHT papers, verify representative browser workflows, and record natural and alternative workflows and remaining gaps. [Exam audit](vcaa-exam2-audit.md) |
 | 7 | A mixed-frequency stationary equation returned one numerical candidate. Indexed linear-solver results could not be used in a new calculation. | Reduce supported harmonics to a polynomial and isolate the real roots, including tangencies and the omitted half-turn. Read one-based list and matrix elements through the existing subscript syntax. Use both changes to strengthen verbatim and symbolic exam checks. [Exam audit](vcaa-exam2-audit.md) |
+| 8 | A shifted fractional power fell back to a single numerical branch. Exact Newton iterations repeated large powers and quotients. | Isolate a rational power after rearranging the equation. Keep parity and domain guards, and cancel powers in exact quotients only when the common base can be handled without losing singularities. |
 
 ## Independent checks and performance
 

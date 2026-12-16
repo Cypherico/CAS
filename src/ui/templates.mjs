@@ -7,6 +7,11 @@ const node = (tag, ...contents) => {
   return element;
 };
 const op = value => node('mo', value);
+export function eulerGlyph() {
+  const glyph = node('mtext', 'e');
+  glyph.classList.add('euler-constant');
+  return glyph;
+}
 const parenthesized = content => node('mrow', op('('), content, op(')'));
 export function mathCases(fields) {
   const table = node('mtable');
@@ -75,7 +80,7 @@ export function templateIcon(kind, field, count = 3) {
     case 'subscript': shape = node('msub', slot(0), slot(1)); break;
     case 'sqrt': shape = mathRadical(slot(0)); break;
     case 'root': shape = mathRadical(slot(1), slot(0)); break;
-    case 'exponential': shape = node('msup', node('mi', 'e'), slot(0)); break;
+    case 'exponential': shape = node('msup', eulerGlyph(), slot(0)); break;
     case 'log-base': shape = node('mrow', node('msub', node('mi', 'log'), slot(0)), parenthesized(slot(1))); break;
     case 'matrix': shape = matrix([[0, 1], [2, 3]]); break;
     case 'list': shape = node('mrow', op('{'), slot(0), op('}')); break;
@@ -269,6 +274,16 @@ export function structuralDeletion(source, start, end, forward) {
   if (!template || !['fraction', 'power', 'root', 'log-base', 'sqrt', 'absolute', 'derivative',
     'second-derivative', 'nth-derivative', 'integral', 'definite', 'limit', 'sum', 'product', 'matrix', 'list', 'piecewise'].includes(template.kind) ||
       end > template.end) return bracketDeletion(source, start, end, forward);
+  const target = forward || start !== end ? start : start - 1;
+  // A caret can sit at the start of a power while Backspace targets a
+  // visible bracket immediately before it. Inspect the target's own region.
+  if (target >= 0 && target < template.start) {
+    const adjacent = templateContext(source, target, target + 1).active;
+    if (!adjacent || adjacent.fields.some(([left, right]) => left <= target && target < right)) {
+      const removed = bracketDeletion(source, start, end, forward);
+      if (removed) return removed;
+    }
+  }
   if (['integral', 'definite'].includes(template.kind)) {
     // The closing delimiter is hidden in MathML, so the outer caret and the
     // end of dx look adjacent. Delete the visible variable at either position.
@@ -302,7 +317,7 @@ export function structuralDeletion(source, start, end, forward) {
   const atEdge = box < 0 && start === end && (forward ? start === template.start : start === template.end);
   const fullSelection = start === template.start && end === template.end;
   if (!(atEdge || fullSelection || onEmpty && (allEmpty || ['fraction', 'power'].includes(template.kind) && box === 1))) {
-    const target = forward ? start : start - 1;
+    const target = forward || start !== end ? start : start - 1;
     const visibleBracket = template.fields.some(([left, right]) => target >= left && target < right);
     return visibleBracket ? bracketDeletion(source, start, end, forward) : null;
   }
@@ -358,6 +373,7 @@ export function spatialExpression(source, cursor, selectionEnd, variables) {
       if (highlight?.active) part.classList.add('active-command');
       if (highlight?.matched) part.classList.add('matching-bracket');
       if (highlight?.bound) part.classList.add('bound-symbol');
+      if (highlight?.bound && /^e$/i.test(text)) part.classList.add('euler-constant');
       if (position >= cursor && tail <= selectionEnd) part.classList.add('math-selected');
       parts.push(part);
     }

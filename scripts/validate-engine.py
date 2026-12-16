@@ -54,6 +54,24 @@ def cases():
         yield f"integral(piecewise(x^2+1,x<{cut},2*x-3),x,-1,1)", "exact", str(sp.integrate(piecewise, (x, -1, 1)))
 
 
+    # Keep the original corpus reproducible. Reversing infinity and changing
+    # degree and scale stress the old fixed-distance limit heuristic.
+    rng = random.Random(68171)
+    for _ in range(100):
+        degree = rng.randrange(1, 6)
+        a, b = rng.sample([i for i in range(-11, 12) if i], 2)
+        c = 10 ** rng.randrange(8, 31)
+        numerator = a*x**degree + c
+        for delta in (-1, 0, 1):
+            denominator = b*x**(degree + delta) - c
+            expr = numerator / denominator
+            for point in [sp.oo, -sp.oo]:
+                expected = sp.limit(expr, x, point)
+                endpoint = "∞" if point == sp.oo else "-∞"
+                source = sp.sstr(expr).replace("**", "^")
+                yield f"limit({source},x,{endpoint})", "exact", str(expected).replace("oo", "∞")
+
+
 NODE = """
 import fs from 'node:fs';
 import { calculate } from './src/core/engine.mjs';
@@ -98,7 +116,7 @@ def main():
         print(f"{source}: expected {expected}, got {actual}")
     times = sorted(result["ms"] for result in results)
     print(f"{len(results)-len(failures)}/{len(results)} passed against SymPy {sp.__version__} and mpmath {mp.__version__}")
-    print(f"Node engine time per case: median {statistics.median(times):.3f} ms, p95 {times[math.ceil(.95*len(times))-1]:.3f} ms")
+    print(f"Node engine time per case: median {statistics.median(times):.3f} ms, p95 {times[math.ceil(.95*len(times))-1]:.3f} ms, p99 {times[math.ceil(.99*len(times))-1]:.3f} ms")
     return bool(failures)
 
 
