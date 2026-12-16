@@ -10,6 +10,7 @@ test('renderEntry supports plain text, JSON, LaTeX, steps, and timing', () => {
   const e1 = evaluateInSession(s1, 'expand((x+1)^2)');
   const plainOut = renderEntry(e1, s1, styler);
   assert.ok(plainOut.includes('Steps:'));
+  assert.ok(plainOut.includes('Expanded form'));
   assert.ok(plainOut.includes('x^2+2·x+1') || plainOut.includes('x^2+2*x+1'));
   assert.ok(plainOut.includes('ms)'));
 

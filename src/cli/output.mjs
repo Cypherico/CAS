@@ -35,9 +35,13 @@ export function renderEntry(entry, session, styler = createStyler(false)) {
   if (session.steps && entry.steps?.length) {
     lines.push(styler.dim('Steps:'));
     for (const step of entry.steps) {
-      const label = step.label ?? step.rule ?? 'Step';
-      const detail = step.detail ?? step.expression ?? '';
-      lines.push(`  ${styler.cyan('•')} ${styler.bold(label)}${detail ? `: ${detail}` : ''}`);
+      if (typeof step === 'string') {
+        lines.push(`  ${styler.cyan('•')} ${step}`);
+      } else {
+        const label = step.label ?? step.rule ?? 'Step';
+        const detail = step.detail ?? step.expression ?? '';
+        lines.push(`  ${styler.cyan('•')} ${styler.bold(label)}${detail ? `: ${detail}` : ''}`);
+      }
     }
   }
 

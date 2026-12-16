@@ -521,6 +521,10 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 .widget-tvm-row input { padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; }
 .widget-tvm-row button { border: 1px solid var(--border); background: #f2f6f8; border-radius: 4px; padding: 4px 8px; font-size: 12px; cursor: pointer; }
 .widget-tvm-row button:hover { background: #dbeaf0; }
+.widget-matrix-grid { display: flex; flex-direction: column; gap: 6px; margin: 4px 0; }
+.widget-matrix-row { display: flex; align-items: center; gap: 6px; }
+.widget-matrix-row input { width: 64px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; text-align: right; }
+.widget-matrix-eq { color: var(--muted); font-weight: 600; padding: 0 2px; }
 .widget-saved { border-top: 1px solid #e7edf0; padding-top: 12px; }
 .widget-saved h4 { margin: 0 0 8px; font-size: 13px; color: #2b4450; }
 .widget-save-row { display: flex; gap: 8px; margin-bottom: 8px; }
