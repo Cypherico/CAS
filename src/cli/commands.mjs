@@ -1,3 +1,4 @@
+import { renderAsciiPlot, renderValueTable } from './plot.mjs';
 import fs from 'node:fs';
 import { exportSessionText, loadDocumentIntoSession, saveSessionDocument } from './documents.mjs';
 import { catalog, commands as engineCommands } from '../core/engine.mjs';
@@ -7,7 +8,7 @@ import { resetSession } from './session.mjs';
 
 export const DOT_COMMANDS = [
   '.help', '.exit', '.quit', '.clear', '.reset',
-  '.vars', '.delvar', '.history', '.commands', '.info', '.save', '.load', '.export',
+  '.vars', '.delvar', '.history', '.commands', '.info', '.save', '.load', '.export', '.plot', '.table',
   '.mode', '.angle', '.digits', '.complex',
   '.steps', '.latex', '.pretty', '.json', '.time',
 ];
@@ -25,6 +26,8 @@ const DOT_HELP = `REPL Commands:
   .save <file>            Save session to a .studycas document
   .load <file>            Load a .studycas document into session
   .export <md|tex> [file] Export session as Markdown or LaTeX
+  .plot <expr> [min max]  Plot f(x) as ASCII art
+  .table <expr> [a s n]   Print value table for f(x)
   .mode [exact|approx]    Get or set calculation mode
   .angle [rad|deg|grad]   Get or set angle unit
   .digits [1..15]         Get or set display precision
@@ -139,6 +142,33 @@ export function runDotCommand(line, session, io = {}) {
     } else {
       stdout.write((content || styler.dim('(Nothing to export)')) + '\n');
     }
+    return { exit: false };
+  }
+  if (cmd === '.plot') {
+    if (!rest.length) throw new RangeError('Usage: .plot <expr> [xmin xmax]');
+    let xmin = -10, xmax = 10, exprTokens = rest;
+    if (rest.length >= 3 && Number.isFinite(Number(rest.at(-2))) && Number.isFinite(Number(rest.at(-1)))) {
+      xmin = Number(rest.at(-2));
+      xmax = Number(rest.at(-1));
+      exprTokens = rest.slice(0, -2);
+    }
+    const expr = exprTokens.join(' ').trim();
+    if (!expr) throw new RangeError('Usage: .plot <expr> [xmin xmax]');
+    stdout.write(renderAsciiPlot(expr, session, { xmin, xmax }) + '\n');
+    return { exit: false };
+  }
+  if (cmd === '.table') {
+    if (!rest.length) throw new RangeError('Usage: .table <expr> [start step count]');
+    let start = -5, step = 1, count = 11, exprTokens = rest;
+    if (rest.length >= 4 && rest.slice(-3).every(v => Number.isFinite(Number(v)))) {
+      start = Number(rest.at(-3));
+      step = Number(rest.at(-2));
+      count = Number(rest.at(-1));
+      exprTokens = rest.slice(0, -3);
+    }
+    const expr = exprTokens.join(' ').trim();
+    if (!expr) throw new RangeError('Usage: .table <expr> [start step count]');
+    stdout.write(renderValueTable(expr, session, { start, step, count }) + '\n');
     return { exit: false };
   }
   if (cmd === '.mode') {

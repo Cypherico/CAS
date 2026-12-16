@@ -45,3 +45,14 @@ test('runDotCommand supports .commands and .info', () => {
   runDotCommand('.info solve', s, out2);
   assert.ok(out2.read().includes('solve:'));
 });
+
+test('runDotCommand supports .plot and .table', () => {
+  const s = createCliSession();
+  const out = makeOut();
+  runDotCommand('.plot sin(x) -3 3', s, out);
+  assert.ok(out.read().includes('y = sin(x)'));
+
+  const out2 = makeOut();
+  runDotCommand('.table x^2 1 1 3', s, out2);
+  assert.ok(out2.read().includes(' 3 | 9'));
+});
