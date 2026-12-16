@@ -22,17 +22,40 @@ function vector(items, render, opening, closing) {
 }
 const displayCache = new Map();
 const DISPLAY_CACHE_LIMIT = 256;
+const DISPLAY_CACHE_MAX_KEY_BYTES = 262144;
+let displayCacheKeyBytes = 0;
 
 export function clearMathDisplayCache() {
   displayCache.clear();
+  displayCacheKeyBytes = 0;
+}
+
+function stableKeyStringify(obj) {
+  return JSON.stringify(obj, (_, v) => (typeof v === 'bigint' ? `${v}n` : v));
+}
+
+function serializeBoundVars(variables) {
+  if (!variables || typeof variables !== 'object') return [];
+  return Object.keys(variables).sort().map(k => [k, variables[k]]);
 }
 
 export function mathDisplay(value, digits, settings = null, variables) {
   let cacheKey = null;
   try {
-    const bound = variables ? Object.keys(variables).sort() : [];
-    cacheKey = JSON.stringify([value, digits, settings?.base ?? '', settings?.angle ?? '', settings?.format ?? '', bound]);
-    if (displayCache.has(cacheKey)) {
+    cacheKey = stableKeyStringify([
+      value,
+      digits,
+      settings?.base ?? '',
+      settings?.angle ?? '',
+      settings?.format ?? '',
+      settings?.exponential ?? '',
+      settings?.vectorFormat ?? '',
+      settings?.complexFormat ?? '',
+      settings?.mode ?? '',
+      serializeBoundVars(variables),
+    ]);
+    if (cacheKey.length > 8192) cacheKey = null;
+    if (cacheKey && displayCache.has(cacheKey)) {
       const hit = displayCache.get(cacheKey);
       displayCache.delete(cacheKey);
       displayCache.set(cacheKey, hit);
@@ -43,10 +66,13 @@ export function mathDisplay(value, digits, settings = null, variables) {
   }
   const built = buildMathDisplay(value, digits, settings, variables);
   if (cacheKey !== null) {
-    if (displayCache.size >= DISPLAY_CACHE_LIMIT) {
-      displayCache.delete(displayCache.keys().next().value);
+    while ((displayCache.size >= DISPLAY_CACHE_LIMIT || displayCacheKeyBytes + cacheKey.length > DISPLAY_CACHE_MAX_KEY_BYTES) && displayCache.size > 0) {
+      const oldestKey = displayCache.keys().next().value;
+      displayCache.delete(oldestKey);
+      displayCacheKeyBytes -= oldestKey.length;
     }
     displayCache.set(cacheKey, built);
+    displayCacheKeyBytes += cacheKey.length;
     return built.cloneNode(true);
   }
   return built;

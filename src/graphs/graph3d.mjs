@@ -53,6 +53,21 @@ export function projectPoint3d(x, y, z, window, view, width, height) {
 
 const surfaceCache = new Map();
 const SURFACE_CACHE_LIMIT = 32;
+const SURFACE_CACHE_MAX_POINTS = 32768;
+let surfaceCachePoints = 0;
+
+export function clearSurfaceCache3d() {
+  surfaceCache.clear();
+  surfaceCachePoints = 0;
+}
+
+function isCacheableSurfaceExpr(expr) {
+  return !/\b(?:rand|randInt|randNorm|randBin|randSamp|randPoly|getTime|sto)\b|:=|→/i.test(expr);
+}
+
+function cloneSurfaceRows(rows) {
+  return rows.map(row => row.map(pt => ({ x: pt.x, y: pt.y, z: pt.z })));
+}
 
 export function zoomWindow3d(w, factor) {
   const scale = Math.max(0.2, Math.min(5, factor));
@@ -70,15 +85,25 @@ export function zoomWindow3d(w, factor) {
 export function sampleSurface3d(expr, window, grid = 16, variables = {}, settings = {}) {
   const trimmed = String(expr ?? '').trim();
   if (!trimmed) return [];
-  const canCache = !variables || Object.keys(variables).length === 0;
+  const canCache = (!variables || Object.keys(variables).length === 0) && isCacheableSurfaceExpr(trimmed);
   const cacheKey = canCache
-    ? JSON.stringify([trimmed, window.xMin, window.xMax, window.yMin, window.yMax, grid, settings?.angle ?? 'radian'])
+    ? JSON.stringify([
+        trimmed,
+        window.xMin,
+        window.xMax,
+        window.yMin,
+        window.yMax,
+        grid,
+        settings?.angle ?? 'radian',
+        settings?.mode ?? 'exact',
+        settings?.complexFormat ?? 'real',
+      ])
     : null;
   if (cacheKey && surfaceCache.has(cacheKey)) {
     const hit = surfaceCache.get(cacheKey);
     surfaceCache.delete(cacheKey);
     surfaceCache.set(cacheKey, hit);
-    return hit;
+    return cloneSurfaceRows(hit.rows);
   }
   const ast = parse(trimmed);
   const rows = [];
@@ -102,8 +127,15 @@ export function sampleSurface3d(expr, window, grid = 16, variables = {}, setting
     rows.push(row);
   }
   if (cacheKey) {
-    if (surfaceCache.size >= SURFACE_CACHE_LIMIT) surfaceCache.delete(surfaceCache.keys().next().value);
-    surfaceCache.set(cacheKey, rows);
+    const pts = (grid + 1) * (grid + 1);
+    while ((surfaceCache.size >= SURFACE_CACHE_LIMIT || surfaceCachePoints + pts > SURFACE_CACHE_MAX_POINTS) && surfaceCache.size > 0) {
+      const oldestKey = surfaceCache.keys().next().value;
+      const oldest = surfaceCache.get(oldestKey);
+      surfaceCache.delete(oldestKey);
+      surfaceCachePoints -= oldest.pts;
+    }
+    surfaceCache.set(cacheKey, { rows: cloneSurfaceRows(rows), pts });
+    surfaceCachePoints += pts;
   }
   return rows;
 }

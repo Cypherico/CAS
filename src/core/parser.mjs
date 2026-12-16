@@ -279,9 +279,32 @@ function tokenize(source) {
 
 const parseCache = new Map();
 const PARSE_CACHE_LIMIT = 512;
+const PARSE_CACHE_MAX_CHARS = 262144;
+let parseCacheChars = 0;
+
+function cloneAst(node) {
+  if (Array.isArray(node)) return node.map(cloneAst);
+  if (!node || typeof node !== 'object') return node;
+  const out = {};
+  for (const [k, v] of Object.entries(node)) {
+    out[k] = cloneAst(v);
+  }
+  return out;
+}
+
+function freezeAst(node) {
+  if (Array.isArray(node)) {
+    node.forEach(freezeAst);
+    return Object.freeze(node);
+  }
+  if (!node || typeof node !== 'object') return node;
+  for (const v of Object.values(node)) freezeAst(v);
+  return Object.freeze(node);
+}
 
 export function clearParseCache() {
   parseCache.clear();
+  parseCacheChars = 0;
 }
 
 export function parse(source) {
@@ -289,14 +312,18 @@ export function parse(source) {
     const cached = parseCache.get(source);
     parseCache.delete(source);
     parseCache.set(source, cached);
-    return cached;
+    return cloneAst(cached);
   }
   const parsed = parseUncached(source);
-  if (typeof source === 'string') {
-    if (parseCache.size >= PARSE_CACHE_LIMIT) {
-      parseCache.delete(parseCache.keys().next().value);
+  if (typeof source === 'string' && source.length <= 2048) {
+    const frozen = freezeAst(cloneAst(parsed));
+    while ((parseCache.size >= PARSE_CACHE_LIMIT || parseCacheChars + source.length > PARSE_CACHE_MAX_CHARS) && parseCache.size > 0) {
+      const oldestKey = parseCache.keys().next().value;
+      parseCache.delete(oldestKey);
+      parseCacheChars -= oldestKey.length;
     }
-    parseCache.set(source, parsed);
+    parseCache.set(source, frozen);
+    parseCacheChars += source.length;
   }
   return parsed;
 }
