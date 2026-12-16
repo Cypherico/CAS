@@ -1,3 +1,4 @@
+import { benchmarkExpression } from './bench.mjs';
 import { renderAsciiPlot, renderValueTable } from './plot.mjs';
 import fs from 'node:fs';
 import { exportSessionText, loadDocumentIntoSession, saveSessionDocument } from './documents.mjs';
@@ -8,7 +9,7 @@ import { resetSession } from './session.mjs';
 
 export const DOT_COMMANDS = [
   '.help', '.exit', '.quit', '.clear', '.reset',
-  '.vars', '.delvar', '.history', '.commands', '.info', '.save', '.load', '.export', '.plot', '.table',
+  '.vars', '.delvar', '.history', '.commands', '.info', '.save', '.load', '.export', '.plot', '.table', '.bench',
   '.mode', '.angle', '.digits', '.complex',
   '.steps', '.latex', '.pretty', '.json', '.time',
 ];
@@ -28,6 +29,7 @@ const DOT_HELP = `REPL Commands:
   .export <md|tex> [file] Export session as Markdown or LaTeX
   .plot <expr> [min max]  Plot f(x) as ASCII art
   .table <expr> [a s n]   Print value table for f(x)
+  .bench <expr> [runs]    Benchmark expression evaluation time
   .mode [exact|approx]    Get or set calculation mode
   .angle [rad|deg|grad]   Get or set angle unit
   .digits [1..15]         Get or set display precision
@@ -169,6 +171,19 @@ export function runDotCommand(line, session, io = {}) {
     const expr = exprTokens.join(' ').trim();
     if (!expr) throw new RangeError('Usage: .table <expr> [start step count]');
     stdout.write(renderValueTable(expr, session, { start, step, count }) + '\n');
+    return { exit: false };
+  }
+  if (cmd === '.bench') {
+    if (!rest.length) throw new RangeError('Usage: .bench <expr> [runs]');
+    let runs = 25, exprTokens = rest;
+    if (rest.length >= 2 && /^\d+$/.test(rest.at(-1))) {
+      runs = Number(rest.at(-1));
+      exprTokens = rest.slice(0, -1);
+    }
+    const expr = exprTokens.join(' ').trim();
+    if (!expr) throw new RangeError('Usage: .bench <expr> [runs]');
+    const stats = benchmarkExpression(expr, session, runs);
+    stdout.write(`${stats.runs} runs: avg ${stats.avgMs.toFixed(2)} ms (min ${stats.minMs.toFixed(2)} ms, max ${stats.maxMs.toFixed(2)} ms)\n`);
     return { exit: false };
   }
   if (cmd === '.mode') {
