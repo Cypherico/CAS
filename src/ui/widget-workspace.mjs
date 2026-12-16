@@ -356,9 +356,10 @@ export function createWidgetWorkspace(root, { update, insertPage, getCurrentProb
     const b = Array.from({ length: n }, (_, r) => Number(p.b?.[r] ?? 0));
     const matLit = '[' + A.map(r => r.join(',')).join(';') + ']';
     const bLit = '[' + b.map(v => String(v)).join(';') + ']';
-    const detVal = evaluateExpr(`det(${matLit})`) ?? '—';
-    const traceVal = evaluateExpr(`trace(${matLit})`) ?? '—';
-    const solVal = evaluateExpr(`linSolve(${matLit}, ${bLit})`) ?? evaluateExpr(`rref(${matLit})`) ?? '—';
+    const esc = v => String(v ?? '—').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const detVal = esc(evaluateExpr(`det(${matLit})`));
+    const traceVal = esc(evaluateExpr(`trace(${matLit})`));
+    const solVal = esc(evaluateExpr(`simult(${matLit}, ${bLit})`) ?? evaluateExpr(`rref(augment(${matLit}, ${bLit}))`));
 
     const rowsHtml = Array.from({ length: n }, (_, r) => {
       const cells = Array.from({ length: n }, (_, c) =>
