@@ -15,3 +15,8 @@ Study CAS runs locally with a handheld-style keypad, one document workspace, Cal
 [Reliability evidence](docs/evidence/reliability.md) · [Exam 2 audit through 2026](docs/evidence/vcaa-exam2-audit.md) · [Feature ledger](compatibility/features.jsonl) · [Generated coverage](compatibility/source-coverage.json) · [Known differences](compatibility/known-differences.md)
 
 The consolidation branch records its independently measured baseline, corrections and open release gates in the [release ledger](docs/evidence/consolidation.md).
+
+## Recent Verified Additions
+
+- **CAS & Symbolic Engine**: `trace` (exact, approximate, symbolic, complex), `isVoid`/`delVoid` (distinguishing empty-element `void` (`_`) from `undef`), `corrMat` (1–20 lists, listwise `void` deletion, centered scaling, `undef` for constant columns), unilateral `laplace`/`ilaplace` (negative/zero/positive `heaviside`/`dirac` shifts, affine scaling, `dirac` products, inverse `exp(-a*s)` time-delay), `deSolve` (non-unit leading coefficients, phase shifts, mixed forcing, degenerate 2nd-to-1st order fallback, `when(coeff≠0, ...)` symbolic guards, residual and IC verification), and AST-based `deriveSteps()` across GUI and CLI.
+- **Workspaces & Export**: Graph3D (separate camera zoom vs domain zoom, wireframe persistence, normalized azimuth), Geometry (`area` measurements, reactive midpoint/bisector/perpendicular/parallel constraints, snap-to-grid), Spreadsheet Quick-Stats summary bar, Matrix Widget (`solveMatrixWidget` classifying unique/inconsistent/underdetermined systems), shared AST/value LaTeX/Markdown export (including `pdflatex`-verified Notes/Calculator output), hardened SVG/PNG export, and full offline CLI (`npm run cli` / `bin/study-cas.mjs`).

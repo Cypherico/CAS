@@ -73,11 +73,7 @@ npm run build
 
 Run `node scripts/browser-smoke.mjs` with Playwright and Chromium installed. Set `STUDY_CAS_PLAYWRIGHT` to an external Playwright module path and `STUDY_CAS_CHROMIUM` to an existing browser binary when needed. Set `STUDY_CAS_URL=http://127.0.0.1:4173/` with the distribution server running to check the real origin and offline reload.
 
-GitHub Pages publishes this fork’s main branch after its tests pass. [See the deployed source revision.](https://137757.github.io/CAS/build-revision.txt)
-
 [User Guide](docs/USER_GUIDE.md) · [Methods compatibility and gaps](compatibility/methods.md) · [Known differences](compatibility/known-differences.md) · [Reliability validation](docs/evidence/reliability.md) · [Project status](STATUS.md) · [Reference index](references/README.md)
-
-[Methods capabilities](compatibility/methods.md) · [Known differences](compatibility/known-differences.md) · [Reliability evidence](docs/evidence/reliability.md) · [Project status](STATUS.md) · [Reference index](references/README.md)
 
 ## Project structure
 
