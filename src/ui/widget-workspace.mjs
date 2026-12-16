@@ -1,4 +1,8 @@
 import { calculateFinance } from '../finance/finance.mjs';
+import { calculate } from '../core/engine.mjs';
+import { format } from '../core/values.mjs';
+import { numeric, real } from '../core/numbers.mjs';
+const isZeroVal = v => numeric(v) && Math.abs(real(v)) <= 1e-12;
 import { approximate } from '../core/numbers.mjs';
 import { createStorageAdapter } from '../core/file-library.mjs';
 
@@ -354,12 +358,11 @@ export function createWidgetWorkspace(root, { update, insertPage, getCurrentProb
     const n = p.size === 3 ? 3 : 2;
     const A = Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => Number(p.a?.[r]?.[c] ?? (r === c ? 1 : 0))));
     const b = Array.from({ length: n }, (_, r) => Number(p.b?.[r] ?? 0));
-    const matLit = '[' + A.map(r => r.join(',')).join(';') + ']';
-    const bLit = '[' + b.map(v => String(v)).join(';') + ']';
+    const analysis = solveMatrixWidget(A, b);
     const esc = v => String(v ?? '—').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const detVal = esc(evaluateExpr(`det(${matLit})`));
-    const traceVal = esc(evaluateExpr(`trace(${matLit})`));
-    const solVal = esc(evaluateExpr(`simult(${matLit}, ${bLit})`) ?? evaluateExpr(`rref(augment(${matLit}, ${bLit}))`));
+    const detVal = esc(analysis.det);
+    const traceVal = esc(analysis.trace);
+    const solVal = esc(analysis.solutionLabel);
 
     const rowsHtml = Array.from({ length: n }, (_, r) => {
       const cells = Array.from({ length: n }, (_, c) =>
@@ -389,7 +392,7 @@ export function createWidgetWorkspace(root, { update, insertPage, getCurrentProb
     const commitMat = (nextSize, nextA, nextB) => {
       const baseA = WIDGET_DEFAULTS.matrix.a.map((row, r) => row.map((v, c) => nextA?.[r]?.[c] ?? p.a?.[r]?.[c] ?? v));
       const baseB = WIDGET_DEFAULTS.matrix.b.map((v, r) => nextB?.[r] ?? p.b?.[r] ?? v);
-      commit({ ...current, params: { size: nextSize, a: baseA, b: baseB } });
+      updateParams({ size: nextSize, a: baseA, b: baseB });
     };
     bodyEl.querySelector('[data-mat-size]')?.addEventListener('change', e => {
       commitMat(Number(e.target.value), A, b);
@@ -508,5 +511,49 @@ export function createWidgetWorkspace(root, { update, insertPage, getCurrentProb
     focus() {
       root.querySelector('input, button')?.focus();
     },
+  };
+}
+
+export function solveMatrixWidget(A, b, digits = 6) {
+  const n = A.length;
+  const matLit = '[' + A.map(r => r.map(v => Number.isFinite(v) ? String(v) : '0').join(',')).join(';') + ']';
+  const bLit = '[' + b.map(v => Number.isFinite(v) ? String(v) : '0').join(';') + ']';
+  const calcExact = (source) => {
+    try {
+      return calculate({ source, variables: {}, settings: { mode: 'exact' } }).result;
+    } catch {
+      return null;
+    }
+  };
+  const detRes = calcExact(`det(${matLit})`);
+  const traceRes = calcExact(`trace(${matLit})`);
+  const rrefRes = calcExact(`rref(augment(${matLit}, ${bLit}))`);
+
+  let status = 'error';
+  let solutionLabel = 'Unable to solve';
+  if (rrefRes?.type === 'matrix') {
+    const isInconsistent = rrefRes.rows.some(row => {
+      const coeffAllZero = row.slice(0, n).every(cell => isZeroVal(cell));
+      return coeffAllZero && !isZeroVal(row[n]);
+    });
+    if (isInconsistent) {
+      status = 'inconsistent';
+      solutionLabel = 'No solution (inconsistent)';
+    } else if (detRes && !isZeroVal(detRes)) {
+      const simRes = calcExact(`simult(${matLit}, ${bLit})`);
+      if (simRes) {
+        status = 'unique';
+        solutionLabel = format(simRes, digits);
+      }
+    } else {
+      status = 'underdetermined';
+      solutionLabel = `Infinitely many solutions (RREF: ${format(rrefRes, digits)})`;
+    }
+  }
+  return {
+    det: detRes ? format(detRes, digits) : '—',
+    trace: traceRes ? format(traceRes, digits) : '—',
+    status,
+    solutionLabel,
   };
 }

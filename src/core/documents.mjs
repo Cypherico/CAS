@@ -192,7 +192,16 @@ function validWidget(widget) {
     (Array.isArray(v) && v.length <= 16 && v.every(item =>
       (typeof item === 'number' && Number.isFinite(item)) ||
       (Array.isArray(item) && item.length <= 16 && item.every(cell => typeof cell === 'number' && Number.isFinite(cell)))));
-  return entries.every(([k, v]) => typeof k === 'string' && k.length <= 32 && validParamValue(v));
+  if (!entries.every(([k, v]) => typeof k === 'string' && k.length <= 32 && validParamValue(v))) return false;
+  if (widget.kind === 'matrix') {
+    const { size, a, b } = widget.params;
+    if (size !== 2 && size !== 3) return false;
+    if (!Array.isArray(a) || a.length < size || a.length > 3 ||
+        !a.every(row => Array.isArray(row) && row.length >= size && row.length <= 3 && row.every(c => typeof c === 'number' && Number.isFinite(c)))) return false;
+    if (!Array.isArray(b) || b.length < size || b.length > 3 ||
+        !b.every(c => typeof c === 'number' && Number.isFinite(c))) return false;
+  }
+  return true;
 }
 
 
