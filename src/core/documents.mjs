@@ -137,22 +137,42 @@ function validGeometry(geometry) {
   if (!record(geometry) || !Array.isArray(geometry.objects) || geometry.objects.length > 256) return false;
   if (geometry.axes !== undefined && typeof geometry.axes !== 'boolean') return false;
   if (geometry.grid !== undefined && typeof geometry.grid !== 'boolean') return false;
+  if (geometry.snap !== undefined && typeof geometry.snap !== 'boolean') return false;
+  const pointIds = new Set();
   for (const obj of geometry.objects) {
     if (!record(obj) || typeof obj.id !== 'string' || typeof obj.kind !== 'string') return false;
     if (obj.kind === 'point') {
       if (!Number.isFinite(obj.x) || !Number.isFinite(obj.y)) return false;
+      if (obj.constraint !== undefined) {
+        if (!record(obj.constraint) || !['midpoint', 'perp-bisector-dir', 'perp-dir', 'parallel-dir'].includes(obj.constraint.kind)) return false;
+        if (typeof obj.constraint.a !== 'string' || typeof obj.constraint.b !== 'string') return false;
+        if ((obj.constraint.kind === 'perp-dir' || obj.constraint.kind === 'parallel-dir') && typeof obj.constraint.c !== 'string') return false;
+        if (obj.constraint.kind === 'perp-bisector-dir' && typeof obj.constraint.m !== 'string') return false;
+      }
+      pointIds.add(obj.id);
+    }
+  }
+  for (const obj of geometry.objects) {
+    if (obj.kind === 'point') {
+      if (obj.constraint) {
+        if (!pointIds.has(obj.constraint.a) || !pointIds.has(obj.constraint.b)) return false;
+        if (obj.constraint.c !== undefined && !pointIds.has(obj.constraint.c)) return false;
+        if (obj.constraint.m !== undefined && !pointIds.has(obj.constraint.m)) return false;
+      }
     } else if (['segment', 'line', 'ray', 'vector'].includes(obj.kind)) {
-      if (typeof obj.a !== 'string' || typeof obj.b !== 'string') return false;
+      if (typeof obj.a !== 'string' || typeof obj.b !== 'string' || !pointIds.has(obj.a) || !pointIds.has(obj.b)) return false;
     } else if (obj.kind === 'circle') {
-      if (typeof obj.center !== 'string' || typeof obj.edge !== 'string') return false;
+      if (typeof obj.center !== 'string' || typeof obj.edge !== 'string' || !pointIds.has(obj.center) || !pointIds.has(obj.edge)) return false;
     } else if (obj.kind === 'polygon') {
-      if (!Array.isArray(obj.points) || obj.points.length < 3 || !obj.points.every(p => typeof p === 'string')) return false;
+      if (!Array.isArray(obj.points) || obj.points.length < 3 || !obj.points.every(p => typeof p === 'string' && pointIds.has(p))) return false;
     } else return false;
   }
   if (geometry.measurements !== undefined) {
     if (!Array.isArray(geometry.measurements) || geometry.measurements.length > 64) return false;
     for (const m of geometry.measurements) {
-      if (!record(m) || !['length', 'angle'].includes(m.kind)) return false;
+      if (!record(m) || !['length', 'angle', 'area'].includes(m.kind)) return false;
+      if (typeof m.a !== 'string' || typeof m.b !== 'string' || !pointIds.has(m.a) || !pointIds.has(m.b)) return false;
+      if ((m.kind === 'angle' || m.kind === 'area') && (typeof m.c !== 'string' || !pointIds.has(m.c))) return false;
     }
   }
   return true;

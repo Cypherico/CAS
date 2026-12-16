@@ -5,8 +5,12 @@ import { parse } from '../core/parser.mjs';
 export const emptyGraph3d = () => ({
   expressions: ['', '', '', ''],
   window: { xMin: -5, xMax: 5, yMin: -5, yMax: 5, zMin: -5, zMax: 5 },
-  view: { azimuth: 35, elevation: 25, grid: 16, wireframe: false },
+  view: { azimuth: 35, elevation: 25, grid: 16, wireframe: false, zoom: 1 },
 });
+
+export function normalizeAzimuth3d(az) {
+  return ((az % 360) + 360) % 360;
+}
 
 export function validGraph3d(g) {
   if (!g || typeof g !== 'object' || Array.isArray(g)) return false;
@@ -19,8 +23,12 @@ export function validGraph3d(g) {
   }
   if (w.xMin >= w.xMax || w.yMin >= w.yMax || w.zMin >= w.zMax) return false;
   const v = g.view;
-  if (!v || typeof v !== 'object' || typeof v.azimuth !== 'number' || typeof v.elevation !== 'number' ||
+  if (!v || typeof v !== 'object' ||
+    typeof v.azimuth !== 'number' || !Number.isFinite(v.azimuth) ||
+    typeof v.elevation !== 'number' || !Number.isFinite(v.elevation) ||
     !Number.isInteger(v.grid) || v.grid < 6 || v.grid > 32) return false;
+  if (v.wireframe !== undefined && typeof v.wireframe !== 'boolean') return false;
+  if (v.zoom !== undefined && (typeof v.zoom !== 'number' || !Number.isFinite(v.zoom) || v.zoom <= 0 || v.zoom > 10)) return false;
   return true;
 }
 
@@ -43,7 +51,8 @@ export function projectPoint3d(x, y, z, window, view, width, height) {
   const z2 = y1 * se + z1 * ce;
 
   const dist = 4.2;
-  const scale = Math.min(width, height) * 0.34 * (dist / (dist - y2 * 0.55));
+  const camZoom = Math.max(0.25, Math.min(4, Number(view?.zoom) || 1));
+  const scale = Math.min(width, height) * 0.34 * camZoom * (dist / (dist - y2 * 0.55));
   return {
     sx: width / 2 + x1 * scale,
     sy: height / 2 - z2 * scale,
@@ -69,11 +78,17 @@ function cloneSurfaceRows(rows) {
   return rows.map(row => row.map(pt => ({ x: pt.x, y: pt.y, z: pt.z })));
 }
 
+export function zoomView3d(view, factor) {
+  const cur = Number(view?.zoom) || 1;
+  const next = Math.max(0.25, Math.min(4, cur * (Number(factor) || 1)));
+  return { ...view, zoom: next };
+}
+
 export function zoomWindow3d(w, factor) {
-  const scale = Math.max(0.2, Math.min(5, factor));
+  const scale = Math.max(0.2, Math.min(5, Number(factor) || 1));
   const span = (a, b) => {
     const mid = (a + b) / 2;
-    const half = ((b - a) / 2) * scale;
+    const half = Math.max(1e-4, Math.min(5e5, ((b - a) / 2) * scale));
     return [mid - half, mid + half];
   };
   const [xMin, xMax] = span(w.xMin, w.xMax);

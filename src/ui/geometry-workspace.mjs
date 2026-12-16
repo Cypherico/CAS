@@ -87,8 +87,70 @@ export function createGeometryWorkspace(root, { update }) {
     return null;
   }
 
+  function recomputeConstraints(objects) {
+    const pts = new Map(objects.filter(o => o.kind === 'point').map(o => [o.id, { ...o }]));
+    for (let pass = 0; pass < 3; pass++) {
+      for (const pt of pts.values()) {
+        if (!pt.constraint) continue;
+        const c = pt.constraint;
+        const pa = pts.get(c.a), pb = pts.get(c.b);
+        if (!pa || !pb) continue;
+        if (c.kind === 'midpoint') {
+          pt.x = (pa.x + pb.x) / 2;
+          pt.y = (pa.y + pb.y) / 2;
+        } else if (c.kind === 'perp-bisector-dir') {
+          const pm = pts.get(c.m);
+          if (pm) {
+            pt.x = pm.x - (pb.y - pa.y);
+            pt.y = pm.y + (pb.x - pa.x);
+          }
+        } else if (c.kind === 'perp-dir') {
+          const pc = pts.get(c.c);
+          if (pc) {
+            pt.x = pc.x - (pb.y - pa.y);
+            pt.y = pc.y + (pb.x - pa.x);
+          }
+        } else if (c.kind === 'parallel-dir') {
+          const pc = pts.get(c.c);
+          if (pc) {
+            pt.x = pc.x + (pb.x - pa.x);
+            pt.y = pc.y + (pb.y - pa.y);
+          }
+        }
+      }
+    }
+    return objects.map(o => o.kind === 'point' ? (pts.get(o.id) ?? o) : o);
+  }
+
+  function cascadeDeletePoint(pointId, objects, measurements) {
+    const removedPts = new Set([pointId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const o of objects) {
+        if (o.kind === 'point' && o.constraint && !removedPts.has(o.id)) {
+          const c = o.constraint;
+          if (removedPts.has(c.a) || removedPts.has(c.b) || (c.c && removedPts.has(c.c)) || (c.m && removedPts.has(c.m))) {
+            removedPts.add(o.id);
+            changed = true;
+          }
+        }
+      }
+    }
+    const nextObjects = objects.filter(o => {
+      if (o.kind === 'point') return !removedPts.has(o.id);
+      if (removedPts.has(o.a) || removedPts.has(o.b) || removedPts.has(o.center) || removedPts.has(o.edge)) return false;
+      if (Array.isArray(o.points) && o.points.some(p => removedPts.has(p))) return false;
+      return true;
+    });
+    const nextMeasurements = (measurements || []).filter(m =>
+      !removedPts.has(m.a) && !removedPts.has(m.b) && (!m.c || !removedPts.has(m.c))
+    );
+    return { objects: nextObjects, measurements: nextMeasurements };
+  }
+
   function commit(next) {
-    current = next;
+    current = { ...next, objects: recomputeConstraints(next.objects || []) };
     update(current);
     renderCanvas();
   }
@@ -281,6 +343,10 @@ export function createGeometryWorkspace(root, { update }) {
     if (activeTool === 'select') {
       const pt = findNearPoint(world);
       if (pt) {
+        if (pt.constraint) {
+          statusEl.textContent = `${pt.label} is a constructed point; drag its defining points.`;
+          return;
+        }
         dragPointId = pt.id;
         svg.setPointerCapture(event.pointerId);
       }
@@ -292,12 +358,7 @@ export function createGeometryWorkspace(root, { update }) {
       let objects;
       let measurements = current.measurements || [];
       if (target.kind === 'point') {
-        objects = current.objects.filter(o =>
-          o.id !== target.id && o.a !== target.id && o.b !== target.id &&
-          o.center !== target.id && o.edge !== target.id &&
-          !(o.points || []).includes(target.id)
-        );
-        measurements = measurements.filter(m => m.a !== target.id && m.b !== target.id && m.c !== target.id);
+        ({ objects, measurements } = cascadeDeletePoint(target.id, current.objects, measurements));
       } else {
         objects = current.objects.filter(o => o.id !== target.id);
       }
@@ -365,7 +426,12 @@ export function createGeometryWorkspace(root, { update }) {
       pendingPoints = [];
       const pa = pointById(a, current.objects), pb = pointById(b, current.objects);
       if (pa && pb && a !== b) {
-        const m = { id: nextId('p', current.objects), kind: 'point', x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2, label: nextPointLabel(current.objects) };
+        const m = {
+          id: nextId('p', current.objects), kind: 'point',
+          x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2,
+          label: nextLabel(current.objects),
+          constraint: { kind: 'midpoint', a, b },
+        };
         commit({ ...current, objects: [...current.objects, m] });
         return;
       }
@@ -374,13 +440,18 @@ export function createGeometryWorkspace(root, { update }) {
       pendingPoints = [];
       const pa = pointById(a, current.objects), pb = pointById(b, current.objects);
       if (pa && pb && a !== b) {
-        const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2;
         const dx = pb.x - pa.x, dy = pb.y - pa.y;
+        if (Math.hypot(dx, dy) < 1e-9) {
+          statusEl.textContent = 'Select two distinct non-coincident points.';
+          renderCanvas();
+          return;
+        }
+        const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2;
         const mId = nextId('p', current.objects);
-        const mPt = { id: mId, kind: 'point', x: mx, y: my, label: nextPointLabel(current.objects) };
+        const mPt = { id: mId, kind: 'point', x: mx, y: my, label: nextLabel(current.objects), constraint: { kind: 'midpoint', a, b } };
         const objs1 = [...current.objects, mPt];
         const qId = nextId('p', objs1);
-        const qPt = { id: qId, kind: 'point', x: mx - dy, y: my + dx, label: nextPointLabel(objs1) };
+        const qPt = { id: qId, kind: 'point', x: mx - dy, y: my + dx, label: nextLabel(objs1), constraint: { kind: 'perp-bisector-dir', a, b, m: mId } };
         const objs2 = [...objs1, qPt];
         const ln = { id: nextId('s', objs2), kind: 'line', a: mId, b: qId };
         commit({ ...current, objects: [...objs2, ln] });
@@ -392,10 +463,16 @@ export function createGeometryWorkspace(root, { update }) {
       const pa = pointById(a, current.objects), pb = pointById(b, current.objects), pc = pointById(c, current.objects);
       if (pa && pb && pc && a !== b) {
         const dx = pb.x - pa.x, dy = pb.y - pa.y;
+        if (Math.hypot(dx, dy) < 1e-9) {
+          statusEl.textContent = 'Reference line points cannot be coincident.';
+          renderCanvas();
+          return;
+        }
         const nx = activeTool === 'perp-line' ? -dy : dx;
         const ny = activeTool === 'perp-line' ? dx : dy;
         const qId = nextId('p', current.objects);
-        const qPt = { id: qId, kind: 'point', x: pc.x + nx, y: pc.y + ny, label: nextPointLabel(current.objects) };
+        const cKind = activeTool === 'perp-line' ? 'perp-dir' : 'parallel-dir';
+        const qPt = { id: qId, kind: 'point', x: pc.x + nx, y: pc.y + ny, label: nextLabel(current.objects), constraint: { kind: cKind, a, b, c } };
         const objs = [...current.objects, qPt];
         const ln = { id: nextId('s', objs), kind: 'line', a: c, b: qId };
         commit({ ...current, objects: [...objs, ln] });
@@ -409,7 +486,7 @@ export function createGeometryWorkspace(root, { update }) {
     const world = svgPoint(event);
     pointerWorld = world;
     if (dragPointId) {
-      const objects = current.objects.map(o => o.id === dragPointId ? { ...o, x: world.x, y: world.y } : o);
+      const objects = recomputeConstraints(current.objects.map(o => o.id === dragPointId ? { ...o, x: world.x, y: world.y } : o));
       current = { ...current, objects };
       renderCanvas();
       return;
@@ -425,7 +502,7 @@ export function createGeometryWorkspace(root, { update }) {
   });
 
   function transformPoints(fn) {
-    const objects = current.objects.map(o => o.kind === 'point' ? { ...o, ...fn(o) } : o);
+    const objects = current.objects.map(o => (o.kind === 'point' && !o.constraint) ? { ...o, ...fn(o) } : o);
     commit({ ...current, objects });
   }
 

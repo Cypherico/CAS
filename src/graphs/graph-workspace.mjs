@@ -1,5 +1,6 @@
 import { dataModel } from '../spreadsheet/data.mjs';
 import { analyzeGraph, evaluateGraph, graphDisplay, graphEntry, graphFunction, graphHoles, graphInput, graphMeasurement, graphNumber, graphParameters, graphRelation, graphScope, graphSnap, graphWindow, analyzeConic, sampleCurve, sampleGraph, sampleParametric, samplePolar, sampleRelation, sampleInequalityRegion, sampleSequence, sampleSlopeField, sampleDiffEqTrajectory, tangentSegment, validSlider, validWindow, zoomWindow } from './graph.mjs';
+import { emptyGraph3d, sampleSurface3d, buildMeshFaces3d, projectPoint3d, zoomWindow3d, zoomView3d, normalizeAzimuth3d } from './graph3d.mjs';
 import { approximate } from '../core/numbers.mjs';
 import { contextualTemplate, editMathText, mathClickSelection, paintMathEntry, spatialExpression, structuralDeletion, templateContext } from '../ui/templates.mjs';
 import { calculatorSpelling, correctCommandSpelling, spellingReviewMessage } from '../ui/editor.mjs';
@@ -1789,7 +1790,7 @@ export function createGraphWorkspace(host, onChange) {
       x: x(anchor.x) > width - 170 ? -10 : 10, y: y(anchor.y) < 28 ? 21 : -10,
     } : null);
     drag = { ...viewportPosition(event), id: event.pointerId, window: data.window, item, offset,
-      x: event.clientX, y: event.clientY, moved: false };
+      x: event.clientX, y: event.clientY, moved: false, startGraph3d: data.mode3d ? (data.graph3d ?? emptyGraph3d()) : null };
     plot.setPointerCapture(event.pointerId);
     if (item) {
       plot.focus({ preventScroll: true });
@@ -1812,10 +1813,11 @@ export function createGraphWorkspace(host, onChange) {
         panFrame = requestAnimationFrame(() => {
           if (!drag) return;
           const g3 = data.graph3d ?? emptyGraph3d();
-          const azimuth = (g3.view.azimuth - drag.pendingDx * 0.5 + 360) % 360;
+          const azimuth = normalizeAzimuth3d(g3.view.azimuth - drag.pendingDx * 0.5);
           const elevation = Math.max(-85, Math.min(85, g3.view.elevation + drag.pendingDy * 0.5));
           drag.pendingDx = 0; drag.pendingDy = 0;
-          update({ ...data, graph3d: { ...g3, view: { ...g3.view, azimuth, elevation } } });
+          data = { ...data, graph3d: { ...g3, view: { ...g3.view, azimuth, elevation } } };
+          render();
         });
         return;
       }
@@ -1831,133 +1833,23 @@ export function createGraphWorkspace(host, onChange) {
         snap = snapPoint(point);
         hover = snap?.x ?? point.x;
         setStatus(snap ? snap.title + ' · ' + coordinate(snap) : 'x = ' + display(hover));
-        const geomData = data.geometry;
-    if (geomData?.objects?.length) {
-      const gLayer = svg('g', { class: 'plot-geometry' });
-      const ptMap = new Map(geomData.objects.filter(o => o.kind === 'point').map(o => [o.id, o]));
-      for (const obj of geomData.objects) {
-        if (obj.kind === 'segment' || obj.kind === 'line' || obj.kind === 'ray' || obj.kind === 'vector') {
-          const a = ptMap.get(obj.a), b = ptMap.get(obj.b);
-          if (!a || !b) continue;
-          let x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
-          const dx = b.x - a.x, dy = b.y - a.y;
-          if (obj.kind === 'line' && (dx || dy)) {
-            x1 = a.x - dx * 50; y1 = a.y - dy * 50;
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          } else if (obj.kind === 'ray' && (dx || dy)) {
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          }
-          gLayer.append(svg('line', { x1: x(x1), y1: y(y1), x2: x(x2), y2: y(y2),
-            stroke: '#16607a', 'stroke-width': 1.7 }));
-          if (obj.kind === 'vector' && (dx || dy)) {
-            const ang = Math.atan2(y(b.y) - y(a.y), x(b.x) - x(a.x));
-            const px = x(b.x), py = y(b.y);
-            const h1x = px - 9 * Math.cos(ang - 0.4), h1y = py - 9 * Math.sin(ang - 0.4);
-            const h2x = px - 9 * Math.cos(ang + 0.4), h2y = py - 9 * Math.sin(ang + 0.4);
-            gLayer.append(svg('polygon', { points: `${px},${py} ${h1x},${h1y} ${h2x},${h2y}`, fill: '#16607a' }));
-          }
-        } else if (obj.kind === 'circle') {
-          const c = ptMap.get(obj.center), e = ptMap.get(obj.edge);
-          if (!c || !e) continue;
-          const rx = Math.abs(x(c.x + Math.hypot(e.x - c.x, e.y - c.y)) - x(c.x));
-          const ry = Math.abs(y(c.y + Math.hypot(e.x - c.x, e.y - c.y)) - y(c.y));
-          gLayer.append(svg('ellipse', { cx: x(c.x), cy: y(c.y), rx, ry, fill: 'none', stroke: '#16607a', 'stroke-width': 1.7 }));
-        }
-      }
-      for (const obj of geomData.objects) {
-        if (obj.kind !== 'point') continue;
-        gLayer.append(svg('circle', { cx: x(obj.x), cy: y(obj.y), r: 4, fill: '#16607a', stroke: '#fff', 'stroke-width': 1.2 }));
-        if (obj.label) {
-          const lbl = svg('text', { x: x(obj.x) + 6, y: y(obj.y) - 6, class: 'plot-label' });
-          lbl.textContent = `${obj.label} (${graphDisplay(obj.x, 2)}, ${graphDisplay(obj.y, 2)})`;
-          gLayer.append(lbl);
-        }
-      }
-      plot.append(gLayer);
-    }
-    if (conicOverlay) {
-      const cLayer = svg('g', { class: 'plot-conic' });
-      const addConicPt = (pt, label, color) => {
-        if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
-        cLayer.append(svg('circle', { cx: x(pt.x), cy: y(pt.y), r: 4.5, fill: color, stroke: '#fff', 'stroke-width': 1.2 }));
-        const t = svg('text', { x: x(pt.x) + 6, y: y(pt.y) - 6, class: 'plot-label' });
-        t.textContent = `${label} (${graphDisplay(pt.x, 2)}, ${graphDisplay(pt.y, 2)})`;
-        cLayer.append(t);
-      };
-      addConicPt(conicOverlay.center || conicOverlay.vertex, conicOverlay.vertex ? 'V' : 'C', '#c0392b');
-      (conicOverlay.foci || []).forEach((f, idx) => addConicPt(f, 'F' + (idx + 1), '#1b7a4b'));
-      plot.append(cLayer);
-    }
-    drawMarker();
+        drawMarker();
       });
     }
   });
   plot.addEventListener('pointerleave', () => {
     cancelAnimationFrame(hoverFrame);
     hover = snap = null;
-    const geomData = data.geometry;
-    if (geomData?.objects?.length) {
-      const gLayer = svg('g', { class: 'plot-geometry' });
-      const ptMap = new Map(geomData.objects.filter(o => o.kind === 'point').map(o => [o.id, o]));
-      for (const obj of geomData.objects) {
-        if (obj.kind === 'segment' || obj.kind === 'line' || obj.kind === 'ray' || obj.kind === 'vector') {
-          const a = ptMap.get(obj.a), b = ptMap.get(obj.b);
-          if (!a || !b) continue;
-          let x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
-          const dx = b.x - a.x, dy = b.y - a.y;
-          if (obj.kind === 'line' && (dx || dy)) {
-            x1 = a.x - dx * 50; y1 = a.y - dy * 50;
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          } else if (obj.kind === 'ray' && (dx || dy)) {
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          }
-          gLayer.append(svg('line', { x1: x(x1), y1: y(y1), x2: x(x2), y2: y(y2),
-            stroke: '#16607a', 'stroke-width': 1.7 }));
-          if (obj.kind === 'vector' && (dx || dy)) {
-            const ang = Math.atan2(y(b.y) - y(a.y), x(b.x) - x(a.x));
-            const px = x(b.x), py = y(b.y);
-            const h1x = px - 9 * Math.cos(ang - 0.4), h1y = py - 9 * Math.sin(ang - 0.4);
-            const h2x = px - 9 * Math.cos(ang + 0.4), h2y = py - 9 * Math.sin(ang + 0.4);
-            gLayer.append(svg('polygon', { points: `${px},${py} ${h1x},${h1y} ${h2x},${h2y}`, fill: '#16607a' }));
-          }
-        } else if (obj.kind === 'circle') {
-          const c = ptMap.get(obj.center), e = ptMap.get(obj.edge);
-          if (!c || !e) continue;
-          const rx = Math.abs(x(c.x + Math.hypot(e.x - c.x, e.y - c.y)) - x(c.x));
-          const ry = Math.abs(y(c.y + Math.hypot(e.x - c.x, e.y - c.y)) - y(c.y));
-          gLayer.append(svg('ellipse', { cx: x(c.x), cy: y(c.y), rx, ry, fill: 'none', stroke: '#16607a', 'stroke-width': 1.7 }));
-        }
-      }
-      for (const obj of geomData.objects) {
-        if (obj.kind !== 'point') continue;
-        gLayer.append(svg('circle', { cx: x(obj.x), cy: y(obj.y), r: 4, fill: '#16607a', stroke: '#fff', 'stroke-width': 1.2 }));
-        if (obj.label) {
-          const lbl = svg('text', { x: x(obj.x) + 6, y: y(obj.y) - 6, class: 'plot-label' });
-          lbl.textContent = `${obj.label} (${graphDisplay(obj.x, 2)}, ${graphDisplay(obj.y, 2)})`;
-          gLayer.append(lbl);
-        }
-      }
-      plot.append(gLayer);
-    }
-    if (conicOverlay) {
-      const cLayer = svg('g', { class: 'plot-conic' });
-      const addConicPt = (pt, label, color) => {
-        if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
-        cLayer.append(svg('circle', { cx: x(pt.x), cy: y(pt.y), r: 4.5, fill: color, stroke: '#fff', 'stroke-width': 1.2 }));
-        const t = svg('text', { x: x(pt.x) + 6, y: y(pt.y) - 6, class: 'plot-label' });
-        t.textContent = `${label} (${graphDisplay(pt.x, 2)}, ${graphDisplay(pt.y, 2)})`;
-        cLayer.append(t);
-      };
-      addConicPt(conicOverlay.center || conicOverlay.vertex, conicOverlay.vertex ? 'V' : 'C', '#c0392b');
-      (conicOverlay.foci || []).forEach((f, idx) => addConicPt(f, 'F' + (idx + 1), '#1b7a4b'));
-      plot.append(cLayer);
-    }
     drawMarker();
   });
   plot.addEventListener('pointercancel', event => {
     if (drag?.id !== event.pointerId) return;
-    drag = null;
     cancelAnimationFrame(panFrame);
+    if (data.mode3d && drag.startGraph3d) {
+      data = { ...data, graph3d: drag.startGraph3d };
+      render();
+    }
+    drag = null;
     plot.classList.remove('panning', 'moving-label');
   });
   plot.addEventListener('pointerup', event => {
@@ -2037,6 +1929,23 @@ export function createGraphWorkspace(host, onChange) {
     if (!drag || drag.id !== event.pointerId) return;
     cancelAnimationFrame(panFrame);
     const { moved, item } = drag;
+    if (data.mode3d) {
+      if (moved) {
+        const g3 = data.graph3d ?? emptyGraph3d();
+        const pdx = drag.pendingDx ?? 0;
+        const pdy = drag.pendingDy ?? 0;
+        const azimuth = normalizeAzimuth3d(g3.view.azimuth - pdx * 0.5);
+        const elevation = Math.max(-85, Math.min(85, g3.view.elevation + pdy * 0.5));
+        const nextG3 = { ...g3, view: { ...g3.view, azimuth, elevation } };
+        drag = null;
+        plot.classList.remove('panning', 'moving-label');
+        update({ ...data, graph3d: nextG3 });
+        return;
+      }
+      drag = null;
+      plot.classList.remove('panning', 'moving-label');
+      return;
+    }
     if (moved) (item ? dragLabel : panTo)(viewportPosition(event));
     drag = null;
     plot.classList.remove('panning', 'moving-label');
@@ -2087,7 +1996,7 @@ export function createGraphWorkspace(host, onChange) {
       const g3 = data.graph3d ?? emptyGraph3d();
       const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? plot.clientHeight : 1;
       const delta = Math.max(-0.34, Math.min(0.34, event.deltaY * multiplier * 0.0015));
-      update({ ...data, graph3d: { ...g3, window: zoomWindow3d(g3.window, Math.exp(delta)) } });
+      update({ ...data, graph3d: { ...g3, view: zoomView3d(g3.view, Math.exp(-delta)) } });
       return;
     }
     const { u, v } = viewportPosition(event);
