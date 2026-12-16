@@ -3,7 +3,7 @@ import { combine, constant, list, makeComplex, operation, squareRoot, truth, und
 
 export const collectionCommands = {
   augment: [2], charpoly: [2], colaugment: [2], coldim: [1], colnorm: [1], count: [1], crossp: [2], cumulativesum: [1],
-  corrmat: [1, 2, 3, 4, 5, 6], deltalist: [1], delvoid: [1], det: [1, 2], diag: [1], dim: [1], dotp: [2], eigvc: [1], eigvl: [1], frequency: [2], identity: [1], isvoid: [1], listtomat: [1, 2], lu: [1], mattolist: [1], norm: [1], qr: [1], rank: [1], trace: [1],
+  corrmat: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], deltalist: [1], delvoid: [1], det: [1, 2], diag: [1], dim: [1], dotp: [2], eigvc: [1], eigvl: [1], frequency: [2], identity: [1], isvoid: [1], listtomat: [1, 2], lu: [1], mattolist: [1], norm: [1], qr: [1], rank: [1], trace: [1],
   max: [1, 2], mean: [1, 2], median: [1, 2], min: [1, 2], mrow: [3], mrowadd: [4], newlist: [1], newmat: [2],
   product: [1, 2, 3], ref: [1, 2], rotate: [1, 2], rowadd: [3], rowdim: [1], rownorm: [1], rowswap: [3], rref: [1, 2], svd: [1],
   shift: [1, 2], simult: [2, 3], stdevpop: [1, 2], stdevsamp: [1, 2],
@@ -848,36 +848,63 @@ export function calculateCollection(name, args, { approximate: forceApproximate 
     }
     case 'delvoid': {
       if (!isList(a)) throw new TypeError('delVoid requires a list.');
-      const isVoidItem = item => item.type === 'undef' || (item.type === 'symbol' && item.name === 'undef');
-      return list(a.items.filter(item => !isVoidItem(item)));
+      return list(a.items.filter(item => item?.type !== 'void'));
     }
     case 'isvoid': {
-      return truth(a.type === 'undef' || (a.type === 'symbol' && a.name === 'undef'));
+      return truth(a?.type === 'void');
     }
     case 'corrmat': {
-      let cols;
+      let rawCols;
       if (args.length === 1 && isMatrix(a)) {
         const rows = rowsOf(a);
-        if (rows.length < 2) throw new RangeError('corrMat requires at least 2 observations.');
-        cols = columns(rows).map(c => c.map(real));
+        if (rows.length < 2 || rows[0].length < 1) throw new RangeError('corrMat requires at least 2 observations.');
+        rawCols = columns(rows);
       } else {
-        const lists = args.length >= 2 ? args : (isList(a) && a.items.every(isList) ? a.items : null);
-        if (!lists || lists.length < 2) throw new TypeError('corrMat requires a matrix or at least two lists.');
-        const len = lists[0].items.length;
-        if (len < 2 || lists.some(l => !isList(l) || l.items.length !== len)) {
+        if (args.length < 2 || args.length > 20 || args.some(item => !isList(item))) {
+          throw new TypeError('corrMat requires a matrix or 2 to 20 lists.');
+        }
+        const len = args[0].items.length;
+        if (len < 2 || args.some(l => l.items.length !== len)) {
           throw new RangeError('corrMat lists must have equal length of at least 2.');
         }
-        cols = lists.map(l => l.items.map(real));
+        rawCols = args.map(l => l.items);
       }
-      const n = cols[0].length;
-      const means = cols.map(c => c.reduce((s, v) => s + v, 0) / n);
-      const sds = cols.map((c, idx) => Math.sqrt(c.reduce((s, v) => s + (v - means[idx]) ** 2, 0)));
-      const mat = cols.map((ci, i) => cols.map((cj, j) => {
+      const rowCount = rawCols[0].length;
+      const keepIdx = [];
+      for (let r = 0; r < rowCount; r++) {
+        let hasVoid = false;
+        for (let c = 0; c < rawCols.length; c++) {
+          const item = rawCols[c][r];
+          if (item?.type === 'void') { hasVoid = true; continue; }
+          if (!numeric(item)) throw new TypeError('corrMat requires real numeric data.');
+          const v = real(item);
+          if (!Number.isFinite(v)) throw new RangeError('corrMat entries must be finite.');
+        }
+        if (!hasVoid) keepIdx.push(r);
+      }
+      if (keepIdx.length < 2) throw new RangeError('corrMat requires at least 2 complete observations.');
+      const n = keepIdx.length;
+      const cols = rawCols.map(col => keepIdx.map(r => real(col[r])));
+      const scaled = cols.map(col => {
+        const mean = col.reduce((sum, v) => sum + v, 0) / n;
+        let maxAbs = 0;
+        const centered = col.map(v => {
+          const d = v - mean;
+          const a = Math.abs(d);
+          if (a > maxAbs) maxAbs = a;
+          return d;
+        });
+        if (maxAbs === 0) return { constant: true, unit: centered, norm: 0 };
+        const unit = centered.map(d => d / maxAbs);
+        const norm = Math.sqrt(unit.reduce((sum, u) => sum + u * u, 0));
+        return { constant: !Number.isFinite(norm) || norm === 0, unit, norm };
+      });
+      const mat = scaled.map((ci, i) => scaled.map((cj, j) => {
+        if (ci.constant || cj.constant) return undefValue();
         if (i === j) return oneValue;
-        if (sds[i] === 0 || sds[j] === 0) return undefValue();
-        let cov = 0;
-        for (let k = 0; k < n; k++) cov += (ci[k] - means[i]) * (cj[k] - means[j]);
-        const r = Math.max(-1, Math.min(1, cov / (sds[i] * sds[j])));
+        let dot = 0;
+        for (let k = 0; k < n; k++) dot += ci.unit[k] * cj.unit[k];
+        const r = Math.max(-1, Math.min(1, dot / (ci.norm * cj.norm)));
         return approximate(r);
       }));
       return matrix(mat);

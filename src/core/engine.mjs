@@ -5,7 +5,7 @@ import { hasInference, infer } from '../statistics/inference.mjs';
 import { parse } from './parser.mjs';
 import { executeProgram } from './program-runner.mjs';
 import { approximate, approximateFraction, basedExact, exact, factorInteger, gcd, integer, isPrimeInteger, numeric, real } from './numbers.mjs';
-import { approximateValue, callableValue, collectExactSum, combine, complexParts, constant, decidesBoolean, doneValue, format as formatValueForString, infinitySign, isInfinity, list, makeComplex, operation, polarValue, squareRoot, symbol, truth, undefValue, zero } from './values.mjs';
+import { approximateValue, callableValue, collectExactSum, combine, complexParts, constant, decidesBoolean, doneValue, format as formatValueForString, infinitySign, isInfinity, list, makeComplex, operation, polarValue, squareRoot, symbol, truth, undefValue, voidValue, zero } from './values.mjs';
 import { clearSymbolicDivisors, eliminatePolynomialPair, polynomialCommand, rationalForm, rationalLimitAtInfinity, solveRealCondition } from '../algebra/polynomial.mjs';
 import { solveHarmonics, waveRootInterval } from '../algebra/harmonic-solver.mjs';
 import { numericalRoots, numericalRootsAcrossScales, numericalSolve } from '../algebra/numerical-solver.mjs';
@@ -2476,6 +2476,7 @@ export function calculate({ source, variables = {}, ans, settings = {}, forceApp
           ? values.map(toApproximate) : values;
         return mathFunction(name, resolved, settings);
       }
+      case 'void': return voidValue();
       default: throw new TypeError('Storage is only supported at the top level.');
     }
   }

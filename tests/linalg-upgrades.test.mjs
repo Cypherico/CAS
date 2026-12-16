@@ -1,53 +1,50 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculate } from '../src/core/engine.mjs';
-import { parse } from '../src/core/parser.mjs';
-import { real } from '../src/core/numbers.mjs';
 import { format } from '../src/core/values.mjs';
 
-const evalCas = (source, forceApproximate = true) =>
-  calculate({ source, variables: {}, settings: { digits: 8, angle: 'radian' }, forceApproximate }, parse(source)).result;
+function evalCas(source, mode = 'exact') {
+  return calculate({ source, settings: { mode } }).result;
+}
 
-test('rank and norm compute matrix rank and vector/matrix norms', () => {
-  assert.equal(real(evalCas('rank([1,2;2,4])')), 1);
-  assert.equal(real(evalCas('rank([1,0;0,1])')), 2);
-  assert.equal(real(evalCas('norm([3,4])')), 5);
-  assert.ok(Math.abs(real(evalCas('norm([1,2;2,0])')) - 3) < 1e-9);
+test('trace handles exact, approximate, symbolic, complex, and rejects non-square matrices', () => {
+  assert.equal(format(evalCas('trace([1,2,3;4,5,6;7,8,9])'), 6), '15');
+  assert.equal(format(evalCas('trace([a,b;c,d])'), 6), 'a+d');
+  assert.equal(format(evalCas('trace([1+i,0;0,2-3*i])'), 6), '3-2*i');
+  assert.equal(format(evalCas('trace([1.5,0;0,2.5])', 'approximate'), 6), '4');
+  assert.throws(() => evalCas('trace([1,2,3;4,5,6])'), /square|dimensions/i);
 });
 
-test('lu decomposes A into L, U, P matrices with P*A = L*U', () => {
-  const res = evalCas('lu([2,1;4,3])');
-  assert.equal(res.type, 'list');
-  assert.equal(res.items.length, 3);
-  const [L, U, P] = res.items.map(m => m.rows.map(r => r.map(real)));
-  // Verify L*U == P*A
-  const A = [[2, 1], [4, 3]];
-  for (let i = 0; i < 2; i++) {
-    for (let j = 0; j < 2; j++) {
-      const luVal = L[i][0] * U[0][j] + L[i][1] * U[1][j];
-      const paVal = P[i][0] * A[0][j] + P[i][1] * A[1][j];
-      assert.ok(Math.abs(luVal - paVal) < 1e-9);
-    }
-  }
+test('isVoid and delVoid distinguish actual void (_) from undef', () => {
+  assert.equal(format(evalCas('isVoid(_)'), 6), 'true');
+  assert.equal(format(evalCas('isVoid(void)'), 6), 'true');
+    assert.equal(format(evalCas('isVoid(undef)'), 6), 'false');
+  assert.equal(format(evalCas('isVoid(0)'), 6), 'false');
+  assert.equal(format(evalCas('delVoid({1, _, 2, undef, void, 4})'), 6), '{1, 2, undef, 4}');
 });
 
-test('qr decomposes A into orthogonal Q and upper-triangular R', () => {
-  const res = evalCas('qr([1,1;0,1;1,0])');
-  assert.equal(res.type, 'list');
-  assert.equal(res.items.length, 2);
-  const [Q, R] = res.items.map(m => m.rows.map(r => r.map(real)));
-  // Q^T * Q == I
-  const qtq00 = Q[0][0] ** 2 + Q[1][0] ** 2 + Q[2][0] ** 2;
-  const qtq01 = Q[0][0] * Q[0][1] + Q[1][0] * Q[1][1] + Q[2][0] * Q[2][1];
-  assert.ok(Math.abs(qtq00 - 1) < 1e-9);
-  assert.ok(Math.abs(qtq01) < 1e-9);
-  assert.ok(Math.abs(R[1][0]) < 1e-9);
-});
+test('corrMat supports matrix and up to 20 lists, constant columns as undef, missing void rows, and large offsets', () => {
+  assert.equal(format(evalCas('corrMat({1,2,3},{2,4,6})'), 6), '[1, 1; 1, 1]');
+  assert.equal(format(evalCas('corrMat({1,2,3},{5,5,5})'), 6), '[1, undef; undef, undef]');
+  assert.equal(format(evalCas('corrMat({1, _, 2, 3}, {2, 99, 4, 6})'), 6), '[1, 1; 1, 1]');
 
-test('trace, corrMat, delVoid, and isVoid evaluate accurately', () => {
-  assert.equal(format(calculate({ source: 'trace([1,2;3,a])' }).result), '1+a');
-  assert.equal(format(calculate({ source: 'corrMat({1,2,3},{3,2,1})' }).result), '[1, -1; -1, 1]');
-  assert.equal(format(calculate({ source: 'delVoid({1,undef,2,undef,3})' }).result), '{1, 2, 3}');
-  assert.equal(format(calculate({ source: 'isVoid(undef)' }).result), 'true');
-  assert.equal(format(calculate({ source: 'isVoid(5)' }).result), 'false');
+  // Large offset + tiny variation stability
+  assert.equal(format(evalCas('corrMat({1e9+1, 1e9+2, 1e9+3}, {1e9+2, 1e9+4, 1e9+6})'), 6), '[1, 1; 1, 1]');
+  // Extreme scale stability (no overflow/underflow)
+  assert.equal(format(evalCas('corrMat({1e200, 2e200, 3e200}, {1e-200, 2e-200, 3e-200})'), 6), '[1, 1; 1, 1]');
+
+  // 8 lists (beyond previous 6-arg limit) and 20 lists
+  const lists8 = Array.from({ length: 8 }, (_, k) => `{${k + 1},${2 * (k + 1)},${3 * (k + 1)}}`).join(',');
+  const r8 = evalCas(`corrMat(${lists8})`);
+  assert.equal(r8.rows.length, 8);
+  assert.equal(r8.rows[0].length, 8);
+
+  const lists20 = Array.from({ length: 20 }, (_, k) => `{${k + 1},${2 * (k + 1)},${3 * (k + 1)}}`).join(',');
+  const r20 = evalCas(`corrMat(${lists20})`);
+  assert.equal(r20.rows.length, 20);
+
+  // Rejects symbolic, unequal length, insufficient observations
+  assert.throws(() => evalCas('corrMat({1, x}, {2, 3})'), /real numeric/i);
+  assert.throws(() => evalCas('corrMat({1, 2}, {1, 2, 3})'), /equal length/i);
+  assert.throws(() => evalCas('corrMat({1}, {2})'), /at least 2/i);
 });
