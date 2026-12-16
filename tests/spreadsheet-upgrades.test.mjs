@@ -103,6 +103,6 @@ test('columnQuickStats computes count, sum, mean, median, min, and max for numer
   const problem = { pages: [{ sheet }], variables: {} };
   const values = evaluateSheets(problem, { digits: 6, angle: 'radian' });
   const st = columnQuickStats(values, 0, 'a');
-  assert.deepEqual(st, { count: 4, sum: 20, mean: 5, median: 5, min: 2, max: 8 });
+  assert.deepEqual(st, { count: 4, sum: 20, mean: 5, median: 5, min: 2, max: 8, ignored: 1 });
   assert.equal(columnQuickStats(values, 0, 'b'), null);
 });

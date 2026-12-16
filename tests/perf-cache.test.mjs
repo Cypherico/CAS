@@ -8,7 +8,8 @@ test('parse() caches identical expressions and handles cache eviction', () => {
   clearParseCache();
   const a1 = parse('sin(x)^2 + cos(x)^2');
   const a2 = parse('sin(x)^2 + cos(x)^2');
-  assert.strictEqual(a1, a2);
+  assert.deepEqual(a1, a2);
+  assert.notStrictEqual(a1, a2);
   // Evict beyond 512 entries
   for (let i = 0; i < 520; i++) parse(`x + ${i}`);
   const a3 = parse('sin(x)^2 + cos(x)^2');

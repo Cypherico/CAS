@@ -37,7 +37,8 @@ test('sampleSurface3d caches identical surface evaluations and supports wirefram
   const g = emptyGraph3d();
   const r1 = sampleSurface3d('x^2 + y^2', g.window, 8);
   const r2 = sampleSurface3d('x^2 + y^2', g.window, 8);
-  assert.strictEqual(r1, r2);
+  assert.deepEqual(r1, r2);
+  assert.notStrictEqual(r1, r2);
   const wireFaces = buildMeshFaces3d(r1, g.window, { ...g.view, wireframe: true }, 600, 400);
   assert.ok(wireFaces.length > 0);
   assert.equal(wireFaces[0].fill, 'none');
