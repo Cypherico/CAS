@@ -49,24 +49,6 @@ Open [Study CAS on localhost](http://127.0.0.1:4173/). The server binds to loopb
 The existing optional macOS wrapper can still be built with `./native/build.sh` using Python 3 and the Apple Command Line Tools.
 
 
-## CLI Mode
-
-Run Study CAS directly in the terminal via `npm run cli` or `node bin/study-cas.mjs`:
-
-```sh
-# Interactive REPL (with tab-completion, multiline input, and persistent history)
-npm run cli
-
-# One-shot evaluation
-node bin/study-cas.mjs -e "solve(x^2 - 5*x + 6 = 0, x)"
-node bin/study-cas.mjs --approx --angle deg -e "sin(30)" --steps
-
-# Batch scripts and piped stdin
-node bin/study-cas.mjs -f script.cas
-printf "a := 4\na^2 + 1\n" | node bin/study-cas.mjs
-```
-
-Inside the REPL, use dot-commands such as `.help`, `.vars`, `.delvar`, `.history`, `.mode`, `.angle`, `.digits`, `.complex`, `.steps`, `.latex`, `.pretty`, `.json`, `.time`, `.commands`, `.info`, `.plot`, `.table`, `.bench`, `.save`, `.load`, and `.export`.
 
 ## Verify
 
@@ -87,3 +69,21 @@ Study CAS is independently developed and unaffiliated with Texas Instruments. Or
 ## Project structure
 
 The `src/` directory groups the application into `core`, `algebra`, `calculus`, `finance`, `statistics`, `graphs`, `spreadsheet`, `python`, and `ui`. The `native/` directory contains the macOS wrapper, `scripts/` contains build and audit tools, `docs/` contains architecture notes and the User Guide, and `tests/` contains the automated test suite. Project references and compatibility records are in `references/` and `compatibility/`.
+## CLI Mode
+
+Run Study CAS directly in the terminal via `npm run cli` or `node bin/study-cas.mjs`:
+
+```sh
+# Interactive REPL (with tab-completion, multiline input, and persistent history)
+npm run cli
+
+# One-shot evaluation
+node bin/study-cas.mjs -e "solve(x^2 - 5*x + 6 = 0, x)"
+node bin/study-cas.mjs --approx --angle deg -e "sin(30)" --steps
+
+# Batch scripts and piped stdin
+node bin/study-cas.mjs -f script.cas
+printf "a := 4\na^2 + 1\n" | node bin/study-cas.mjs
+```
+
+Inside the REPL, use dot-commands such as `.help`, `.vars`, `.delvar`, `.history`, `.mode`, `.angle`, `.digits`, `.complex`, `.steps`, `.latex`, `.pretty`, `.json`, `.time`, `.commands`, `.info`, `.plot`, `.table`, `.bench`, `.save`, `.load`, and `.export`.
