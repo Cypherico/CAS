@@ -62,7 +62,7 @@ export async function runCli(argv = process.argv.slice(2), io = {}) {
 
   const expressions = [...opts.evals];
   for (const pos of opts.positionals) {
-    if (!opts.doc && pos.endsWith('.studycas') && fs.existsSync(pos)) {
+    if (!opts.doc && (pos.endsWith('.studycas') || pos.endsWith('.cas.json')) && fs.existsSync(pos)) {
       loadDocumentIntoSession(pos, session);
     } else if ((pos.endsWith('.cas') || pos.endsWith('.txt')) && fs.existsSync(pos)) {
       const code = runBatchFile(pos, session, { stdout, stderr, styler });
@@ -76,7 +76,7 @@ export async function runCli(argv = process.argv.slice(2), io = {}) {
     return runEvaluations(expressions, session, { stdout, stderr, styler });
   }
 
-  if (opts.positionals.length > 0 && opts.positionals.every(p => p.endsWith('.cas') || p.endsWith('.studycas'))) {
+  if (opts.positionals.length > 0 && opts.positionals.every(p => p.endsWith('.cas') || (p.endsWith('.studycas') || p.endsWith('.cas.json')))) {
     if (opts.positionals.some(p => p.endsWith('.cas'))) return 0;
   }
 

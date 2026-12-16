@@ -15,7 +15,7 @@ export function needsContinuation(source) {
       if (ch === inQuote) inQuote = null;
       continue;
     }
-    if (ch === '"' || ch === "'") { inQuote = ch; continue; }
+    if (ch === '"') { inQuote = ch; continue; }
     if (ch === '(') paren++;
     else if (ch === ')') paren--;
     else if (ch === '[') bracket++;

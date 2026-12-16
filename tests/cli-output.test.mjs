@@ -20,7 +20,7 @@ test('renderEntry supports plain text, JSON, LaTeX, steps, and timing', () => {
   assert.equal(parsed.output, '5');
   assert.equal(typeof parsed.elapsedMs, 'number');
 
-  assert.equal(formatValueAsLatex('2*pi + sqrt(3)'), '2 \\cdot \\pi  + \\sqrt{3}');
+  assert.equal(formatValueAsLatex('2*pi + sqrt(3)'), '2 \\cdot \\pi + \\sqrt{3}');
 });
 
 test('renderEntry uses Unicode box formatting when pretty is enabled', () => {

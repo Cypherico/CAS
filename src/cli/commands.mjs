@@ -48,7 +48,7 @@ function parseToggle(arg, current) {
 }
 
 export function isDotCommand(line) {
-  return String(line ?? '').trim().startsWith('.');
+  return /^\.[a-zA-Z]/.test(String(line ?? '').trim());
 }
 
 export function runDotCommand(line, session, io = {}) {
@@ -156,6 +156,7 @@ export function runDotCommand(line, session, io = {}) {
     }
     const expr = exprTokens.join(' ').trim();
     if (!expr) throw new RangeError('Usage: .plot <expr> [xmin xmax]');
+    if (!(xmin < xmax)) throw new RangeError('Plot range requires xmin < xmax.');
     stdout.write(renderAsciiPlot(expr, session, { xmin, xmax }) + '\n');
     return { exit: false };
   }
@@ -170,6 +171,8 @@ export function runDotCommand(line, session, io = {}) {
     }
     const expr = exprTokens.join(' ').trim();
     if (!expr) throw new RangeError('Usage: .table <expr> [start step count]');
+    if (step === 0) throw new RangeError('Table step must be nonzero.');
+    if (!Number.isInteger(count) || count < 1 || count > 500) throw new RangeError('Table count must be an integer between 1 and 500.');
     stdout.write(renderValueTable(expr, session, { start, step, count }) + '\n');
     return { exit: false };
   }
@@ -182,6 +185,7 @@ export function runDotCommand(line, session, io = {}) {
     }
     const expr = exprTokens.join(' ').trim();
     if (!expr) throw new RangeError('Usage: .bench <expr> [runs]');
+    if (!Number.isInteger(runs) || runs < 1 || runs > 1000) throw new RangeError('Benchmark runs must be an integer between 1 and 1000.');
     const stats = benchmarkExpression(expr, session, runs);
     stdout.write(`${stats.runs} runs: avg ${stats.avgMs.toFixed(2)} ms (min ${stats.minMs.toFixed(2)} ms, max ${stats.maxMs.toFixed(2)} ms)\n`);
     return { exit: false };

@@ -13,6 +13,10 @@ export function createCliSession(options = {}) {
     angle: options.angle ?? 'rad',
     digits: options.digits ?? 6,
     complex: options.complex ?? 'real',
+    expFormat: options.expFormat ?? 'normal',
+    vectorFormat: options.vectorFormat ?? 'rectangular',
+    base: options.base ?? 'decimal',
+    unitSystem: options.unitSystem ?? 'si',
     steps: options.steps ?? false,
     latex: options.latex ?? false,
     pretty: options.pretty ?? false,
@@ -31,6 +35,10 @@ export function engineSettings(session) {
     angle: ANGLE_TO_ENGINE[session.angle] ?? 'radian',
     digits: session.digits,
     complex: session.complex,
+    expFormat: session.expFormat ?? 'normal',
+    vectorFormat: session.vectorFormat ?? 'rectangular',
+    base: session.base ?? 'decimal',
+    unitSystem: session.unitSystem ?? 'si',
   };
 }
 
@@ -49,7 +57,8 @@ export function evaluateInSession(session, source, overrides = {}) {
   const elapsedMs = performance.now() - t0;
   session.variables = Object.assign(Object.create(null), out.variables ?? session.variables);
   session.ans = out.result;
-  const steps = (overrides.steps ?? session.steps) ? deriveSteps(trimmed, out.result, session.digits, session.variables, { angle: session.angle, mode: effectiveMode, digits: session.digits, format: session.format, complexFormat: session.complexFormat, base: session.base }) : [];
+  const eng = engineSettings(session);
+  const steps = (overrides.steps ?? session.steps) ? deriveSteps(trimmed, out.result, session.digits, session.variables, eng) : [];
   const entry = {
     source: trimmed,
     forceApproximate,
@@ -59,6 +68,7 @@ export function evaluateInSession(session, source, overrides = {}) {
     elapsedMs,
   };
   session.history.push(entry);
+  if (session.history.length > 1000) session.history.shift();
   return entry;
 }
 
