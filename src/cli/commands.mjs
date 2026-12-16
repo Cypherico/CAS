@@ -1,10 +1,11 @@
+import { catalog, commands as engineCommands } from '../core/engine.mjs';
 import { format } from '../core/values.mjs';
 import { createStyler } from './format.mjs';
 import { resetSession } from './session.mjs';
 
 export const DOT_COMMANDS = [
   '.help', '.exit', '.quit', '.clear', '.reset',
-  '.vars', '.delvar', '.history',
+  '.vars', '.delvar', '.history', '.commands', '.info',
   '.mode', '.angle', '.digits', '.complex',
   '.steps', '.latex', '.pretty', '.json', '.time',
 ];
@@ -17,6 +18,8 @@ const DOT_HELP = `REPL Commands:
   .vars                   List defined variables
   .delvar <name>          Delete a variable
   .history [n]            Show recent calculation history
+  .commands [filter]      List CAS commands (optionally filtered)
+  .info <command>         Show arity/signature info for a CAS command
   .mode [exact|approx]    Get or set calculation mode
   .angle [rad|deg|grad]   Get or set angle unit
   .digits [1..15]         Get or set display precision
@@ -81,6 +84,29 @@ export function runDotCommand(line, session, io = {}) {
     slice.forEach((item, idx) => {
       stdout.write(`${styler.dim(`${start + idx}:`)} ${item.source} = ${format(item.result, session.digits)}\n`);
     });
+    return { exit: false };
+  }
+  if (cmd === '.commands') {
+    const q = rest[0]?.toLowerCase() ?? '';
+    const matches = q ? catalog.filter(name => name.toLowerCase().includes(q)) : catalog;
+    if (!matches.length) {
+      stdout.write(styler.dim(`No CAS commands matching "${rest[0]}".`) + '\n');
+    } else {
+      stdout.write(matches.join('  ') + '\n');
+      stdout.write(styler.dim(`(${matches.length} command${matches.length === 1 ? '' : 's'})`) + '\n');
+    }
+    return { exit: false };
+  }
+  if (cmd === '.info') {
+    if (!rest[0]) throw new RangeError('Usage: .info <command>');
+    const key = Object.keys(engineCommands).find(k => k.toLowerCase() === rest[0].toLowerCase()) ?? rest[0].toLowerCase();
+    if (!Object.hasOwn(engineCommands, key)) {
+      stdout.write(styler.dim(`No command info for "${rest[0]}".`) + '\n');
+    } else {
+      const arities = engineCommands[key];
+      const arityText = Array.isArray(arities) ? arities.join(', ') + ' arg(s)' : 'variadic';
+      stdout.write(`${styler.cyan(key)}: ${arityText}\n`);
+    }
     return { exit: false };
   }
   if (cmd === '.mode') {

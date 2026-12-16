@@ -33,3 +33,15 @@ test('runDotCommand updates settings, lists/deletes vars, and handles exit', () 
   assert.deepEqual(runDotCommand('.quit', s, out), { exit: true });
   assert.throws(() => runDotCommand('.nope', s, out), /Unknown command/);
 });
+
+test('runDotCommand supports .commands and .info', () => {
+  const s = createCliSession();
+  const out = makeOut();
+  runDotCommand('.commands laplace', s, out);
+  assert.ok(out.read().includes('laplace'));
+  assert.ok(out.read().includes('iLaplace'));
+
+  const out2 = makeOut();
+  runDotCommand('.info solve', s, out2);
+  assert.ok(out2.read().includes('solve:'));
+});
