@@ -31,3 +31,27 @@ test('CLI session saves and reloads .studycas documents and exports md/tex', () 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+import { runDotCommand } from '../src/cli/commands.mjs';
+
+test('CLI .save, .load, and .export dot-commands work end-to-end', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cas-doc-cmd-'));
+  try {
+    const docFile = path.join(dir, 'session.studycas');
+    const texFile = path.join(dir, 'session.tex');
+    let out = '';
+    const io = { stdout: { write: str => { out += str; } } };
+    const s1 = createCliSession();
+    evaluateInSession(s1, 'expand((x+2)^2)');
+    runDotCommand(`.save ${docFile}`, s1, io);
+    runDotCommand(`.export tex ${texFile}`, s1, io);
+    assert.ok(fs.existsSync(texFile));
+
+    const s2 = createCliSession();
+    runDotCommand(`.load ${docFile}`, s2, io);
+    assert.equal(s2.history.length, 1);
+    assert.ok(out.includes('Loaded'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

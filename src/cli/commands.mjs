@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import { exportSessionText, loadDocumentIntoSession, saveSessionDocument } from './documents.mjs';
 import { catalog, commands as engineCommands } from '../core/engine.mjs';
 import { format } from '../core/values.mjs';
 import { createStyler } from './format.mjs';
@@ -5,7 +7,7 @@ import { resetSession } from './session.mjs';
 
 export const DOT_COMMANDS = [
   '.help', '.exit', '.quit', '.clear', '.reset',
-  '.vars', '.delvar', '.history', '.commands', '.info',
+  '.vars', '.delvar', '.history', '.commands', '.info', '.save', '.load', '.export',
   '.mode', '.angle', '.digits', '.complex',
   '.steps', '.latex', '.pretty', '.json', '.time',
 ];
@@ -20,6 +22,9 @@ const DOT_HELP = `REPL Commands:
   .history [n]            Show recent calculation history
   .commands [filter]      List CAS commands (optionally filtered)
   .info <command>         Show arity/signature info for a CAS command
+  .save <file>            Save session to a .studycas document
+  .load <file>            Load a .studycas document into session
+  .export <md|tex> [file] Export session as Markdown or LaTeX
   .mode [exact|approx]    Get or set calculation mode
   .angle [rad|deg|grad]   Get or set angle unit
   .digits [1..15]         Get or set display precision
@@ -106,6 +111,33 @@ export function runDotCommand(line, session, io = {}) {
       const arities = engineCommands[key];
       const arityText = Array.isArray(arities) ? arities.join(', ') + ' arg(s)' : 'variadic';
       stdout.write(`${styler.cyan(key)}: ${arityText}\n`);
+    }
+    return { exit: false };
+  }
+  if (cmd === '.save') {
+    const filePath = rest.join(' ').trim();
+    if (!filePath) throw new RangeError('Usage: .save <file>');
+    saveSessionDocument(filePath, session);
+    stdout.write(styler.dim(`Saved session to ${filePath}.`) + '\n');
+    return { exit: false };
+  }
+  if (cmd === '.load') {
+    const filePath = rest.join(' ').trim();
+    if (!filePath) throw new RangeError('Usage: .load <file>');
+    loadDocumentIntoSession(filePath, session);
+    stdout.write(styler.dim(`Loaded ${filePath} (${session.history.length} history entries).`) + '\n');
+    return { exit: false };
+  }
+  if (cmd === '.export') {
+    const kind = (rest[0] ?? 'md').toLowerCase();
+    if (!['md', 'tex', 'latex'].includes(kind)) throw new RangeError('Usage: .export <md|tex> [file]');
+    const content = exportSessionText(session, kind);
+    const outFile = rest.slice(1).join(' ').trim();
+    if (outFile) {
+      fs.writeFileSync(outFile, content, 'utf8');
+      stdout.write(styler.dim(`Exported ${kind} to ${outFile}.`) + '\n');
+    } else {
+      stdout.write((content || styler.dim('(Nothing to export)')) + '\n');
     }
     return { exit: false };
   }
