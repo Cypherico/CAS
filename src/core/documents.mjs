@@ -187,6 +187,16 @@ function validProgram(program) {
   return true;
 }
 
+function validDraft({ input, start, end }) {
+  return typeof input === 'string' && input.length <= 2048 && Number.isInteger(start) &&
+    Number.isInteger(end) && start >= 0 && end >= start && end <= input.length;
+}
+
+export function pageEntry(page) {
+  const { input = '', start = 0, end = 0 } = page.draft ?? {};
+  return { input, start, end };
+}
+
 function validateDocument(doc) {
   if (!record(doc) || doc.format !== 'study-cas' || doc.version !== 1 || !record(doc.settings)) fail();
   const { mode, angle, complex, digits, graphDecimals, expFormat, vectorFormat, base, unitSystem } = doc.settings;
@@ -235,6 +245,7 @@ function validateDocument(doc) {
           (page.graph.graph3d !== undefined && !validGraph3d(page.graph.graph3d)) ||
           !Array.isArray(page.graph.expressions) || page.graph.expressions.length < 1 || page.graph.expressions.length > 8 ||
           !page.graph.expressions.every(source => typeof source === 'string' && source.length <= 2048))) fail();
+      if (page.draft !== undefined && (!record(page.draft) || !validDraft(page.draft))) fail();
       if (page.ans !== null) validateValue(page.ans);
       for (const item of page.history) {
         if (!record(item) || typeof item.source !== 'string' || typeof item.forceApproximate !== 'boolean') fail();
