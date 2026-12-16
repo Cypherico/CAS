@@ -390,7 +390,7 @@ function drawHistory(rows, digits, variables) {
       button.setAttribute('aria-label', (side ? 'Recall result ' : 'Recall expression ') + value);
       if (side && value.length <= 180) {
         button.append(mathDisplay(row.result, digits, null, variables));
-        const stepsList = deriveSteps(row.source, row.result, digits);
+        const stepsList = deriveSteps(row.source, row.result, digits, variables, session.settings);
         if (stepsList.length) {
           const sBtn = document.createElement('span');
           sBtn.role = 'button';

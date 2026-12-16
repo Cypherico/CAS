@@ -66,7 +66,7 @@ test('deriveSteps covers limit, expand, completeSquare, det, trace, laplace, and
   ]) {
     const res = evalCas(expr);
     const steps = deriveSteps(expr, res, 6);
-    assert.equal(steps.length, 3, 'Expected 3 steps for ' + expr);
+    assert.ok(steps.length >= 3, 'Expected at least 3 steps for ' + expr);
   }
 });
 
@@ -134,4 +134,43 @@ test('deSolve handles non-unit leading coeffs, phase shifts, mixed forcing, dege
 
   // Bounded polynomial degree
   assert.throws(() => evalCas("deSolve(y''+y=x^20,x,y)"), /forcing|supported/i);
+});
+
+test('deriveSteps produces genuine AST-based intermediate steps without false method claims', () => {
+  // Definite integral shows actual antiderivative F(x) = x^3/3 and FTC
+  const intRes = evalCas('integral(x^2, x, 0, 3)');
+  const intSteps = deriveSteps('integral(x^2, x, 0, 3)', intRes, 6);
+  assert.ok(intSteps.some(s => s.includes('x^3/3')), `Expected antiderivative x^3/3 in steps: ${intSteps}`);
+  assert.ok(!intSteps.some(s => /by parts/i.test(s)), 'Should not claim integration by parts');
+
+  // Direct limit does not falsely claim L'Hopital's rule
+  const limRes = evalCas('limit(x^2 + 1, x, 3)');
+  const limSteps = deriveSteps('limit(x^2 + 1, x, 3)', limRes, 6);
+  assert.ok(limSteps.some(s => s.includes('10')), `Expected direct substitution 10: ${limSteps}`);
+  assert.ok(!limSteps.some(s => /Hôpital|Hopital/i.test(s)), 'Should not falsely claim L Hopital');
+
+  // Higher-order derivative shows intermediate order-1 derivative
+  const d2Res = evalCas('d(x^4, x, 2)');
+  const d2Steps = deriveSteps('d(x^4, x, 2)', d2Res, 6);
+  assert.ok(d2Steps.some(s => s.includes('4*x^3')), `Expected intermediate 4*x^3: ${d2Steps}`);
+
+  // Chain rule shows inner derivative u' = 2*x
+  const chainRes = evalCas('derivative(sin(x^2), x)');
+  const chainSteps = deriveSteps('derivative(sin(x^2), x)', chainRes, 6);
+  assert.ok(chainSteps.some(s => s.includes('2*x')), `Expected inner derivative 2*x: ${chainSteps}`);
+
+  // Quadratic solve shows discriminant Delta = 1
+  const qRes = evalCas('solve(x^2 - 5*x + 6 = 0, x)');
+  const qSteps = deriveSteps('solve(x^2 - 5*x + 6 = 0, x)', qRes, 6);
+  assert.ok(qSteps.some(s => s.includes('Δ = 1')), `Expected discriminant 1: ${qSteps}`);
+
+  // RREF shows actual row elimination operation
+  const rrefRes = evalCas('rref([1, 2, 5; 3, 4, 11])');
+  const rrefSteps = deriveSteps('rref([1, 2, 5; 3, 4, 11])', rrefRes, 6);
+  assert.ok(rrefSteps.some(s => /Eliminate: R2/i.test(s)), `Expected row elimination step: ${rrefSteps}`);
+
+  // Trace shows actual diagonal sum
+  const trRes = evalCas('trace([2, 9; 4, 5])');
+  const trSteps = deriveSteps('trace([2, 9; 4, 5])', trRes, 6);
+  assert.ok(trSteps.some(s => s.includes('2 + 5 = 7')), `Expected diagonal sum 2 + 5 = 7: ${trSteps}`);
 });

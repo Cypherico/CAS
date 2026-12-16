@@ -49,7 +49,7 @@ export function evaluateInSession(session, source, overrides = {}) {
   const elapsedMs = performance.now() - t0;
   session.variables = Object.assign(Object.create(null), out.variables ?? session.variables);
   session.ans = out.result;
-  const steps = (overrides.steps ?? session.steps) ? deriveSteps(trimmed, out.result, session.digits) : [];
+  const steps = (overrides.steps ?? session.steps) ? deriveSteps(trimmed, out.result, session.digits, session.variables, { angle: session.angle, mode: effectiveMode, digits: session.digits, format: session.format, complexFormat: session.complexFormat, base: session.base }) : [];
   const entry = {
     source: trimmed,
     forceApproximate,
