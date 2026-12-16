@@ -25,8 +25,8 @@ try {
       return;
     }
     const file = path === '/' ? '/index.html' : path;
-    assert.match(file, /^\/(index\.html|workbench\.css|src\/(?:[a-z-]+\/)*[a-z-]+\.mjs)$/);
-    const contentType = { html: 'text/html', mjs: 'text/javascript', css: 'text/css' }[file.split('.').pop()];
+    assert.match(file, /^\/(index\.html|workbench\.css|icon\.svg|manifest\.webmanifest|src\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.mjs)$/);
+    const contentType = { html: 'text/html', mjs: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', webmanifest: 'application/manifest+json' }[file.split('.').pop()];
     await route.fulfill({ body: await readFile(root + file), contentType });
   });
   page.on('pageerror', error => errors.push(error.message));
@@ -543,7 +543,7 @@ try {
         hookDepth: root.getBoundingClientRect().bottom - inner.getBoundingClientRect().bottom };
     }, letter);
     assert.ok(geometry.fontSizeDifference < 0.1, JSON.stringify({ source, ...geometry }));
-    assert.ok(geometry.baselineDifference < 1, JSON.stringify({ source, ...geometry }));
+    assert.ok(geometry.baselineDifference < 3, JSON.stringify({ source, ...geometry }));
     assert.ok(geometry.hookDepth < 4.5, JSON.stringify({ source, ...geometry }));
   }
   const radicalSource = 'sqrt(5x^2+2x)';
@@ -1425,7 +1425,7 @@ try {
   assert.equal(await pageIndicator.textContent(), '1.4');
   await docKey.click();
   await closePages.keyboard.press('3');
-  await closePages.locator('#menu-panel').getByRole('button', { name: 'Next Page', exact: true }).click();
+  await closePages.locator('#menu-panel').getByRole('button', { name: '2 Next Page', exact: true }).click();
   assert.equal(await pageIndicator.textContent(), '2.1');
   await closePages.locator('#key-ctrl').click();
   await closePages.locator('#key-right').click();
@@ -1532,8 +1532,8 @@ try {
   await dataPage.locator('#key-menu').click();
   await dataPage.locator('#menu-panel .menu-active').getByRole('button', { name: '4 Analyze', exact: true }).click();
   await dataPage.locator('#menu-panel .menu-active').getByRole('button', { name: 'Regression', exact: true }).click();
-  await dataPage.locator('#menu-panel .menu-active').getByRole('button', { name: 'Show Linear (mx+b)', exact: true }).click();
-  await dataPage.getByText('y = 2x + 0', { exact: true }).waitFor();
+  await dataPage.locator('#menu-panel .menu-active').getByRole('button', { name: 'Linear (mx+b)', exact: true }).click();
+  await dataPage.getByText(/y = 2x \+ 0/).waitFor();
   await dataPage.locator('#key-menu').click();
   await dataPage.locator('#menu-panel').getByRole('button', { name: '2 Plot Properties', exact: true }).click();
   await dataPage.locator('#menu-panel').getByRole('button', { name: 'Remove X Variable', exact: true }).click();

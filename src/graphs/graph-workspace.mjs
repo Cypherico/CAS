@@ -33,7 +33,7 @@ export function createGraphWorkspace(host, onChange) {
   const sliders = get('graph-sliders'), sliderDialog = get('slider-dialog');
   const createSliders = get('create-sliders-dialog'), sliderOptions = get('create-sliders-options');
   const createForm = createSliders.querySelector('form');
-  let data, variables, settings, active, curves = [], toolMode = '', traceMarker = null, showTable = false;
+  let data, variables, settings, active, curves = [], toolMode = '', traceMarker = null, showTable = false, conicOverlay = null;
   const display = value => graphDisplay(value, settings?.graphDecimals);
   const coordinate = ({ x, y }) => '(' + display(x) + ', ' + display(y) + ')';
   const describe = item => {
@@ -173,7 +173,7 @@ export function createGraphWorkspace(host, onChange) {
       if (!source.trim()) continue;
       try {
         const parsed = graphEntry(source);
-        if (['parametric', 'polar', 'slopefield', 'relation', 'sequence'].includes(parsed.kind)) {
+        if (['parametric', 'polar', 'slopefield', 'relation', 'inequality', 'sequence'].includes(parsed.kind)) {
           compiled.push({ index, source, ...parsed, scope });
         } else {
           compiled.push({ index, fn: graphFunction(parsed.boundary, scope, settings), source, relation: parsed.relation, kind: parsed.kind });
@@ -347,21 +347,24 @@ export function createGraphWorkspace(host, onChange) {
       if (kind === 'inequality') {
         try {
           const { cells, segments } = sampleInequalityRegion(entryItem.lhs, entryItem.rhs, entryItem.op, entryItem.scope, settings, data.window);
-          for (const c of cells) {
-            const x1 = x(c.x), x2 = x(c.x + c.w), y1 = y(c.y + c.h), y2 = y(c.y);
-            stage.append(svg('rect', {
-              x: Math.min(x1, x2).toFixed(1), y: Math.min(y1, y2).toFixed(1),
-              width: Math.abs(x2 - x1).toFixed(1), height: Math.abs(y2 - y1).toFixed(1),
-              fill: colors[index], 'fill-opacity': hidden ? 0 : 0.16,
-              'data-curve-index': index, class: hidden ? 'plot-curve-hidden' : '',
-            }));
+          if (cells.length && !hidden) {
+            const regionGroup = svg('g', { class: 'plot-inequality-region' });
+            for (const c of cells) {
+              const x1 = x(c.x), x2 = x(c.x + c.w), y1 = y(c.y + c.h), y2 = y(c.y);
+              regionGroup.append(svg('rect', {
+                x: Math.min(x1, x2).toFixed(1), y: Math.min(y1, y2).toFixed(1),
+                width: Math.abs(x2 - x1).toFixed(1), height: Math.abs(y2 - y1).toFixed(1),
+                fill: colors[index], 'fill-opacity': 0.16,
+              }));
+            }
+            stage.append(regionGroup);
           }
           const d = segments.map(([{ x: x1, y: y1 }, { x: x2, y: y2 }]) =>
             'M' + x(x1).toFixed(1) + ' ' + y(y1).toFixed(1) + 'L' + x(x2).toFixed(1) + ' ' + y(y2).toFixed(1)).join('');
           if (d) stage.append(svg('path', {
             d, stroke: colors[index], 'data-curve-index': index,
             ...(entryItem.strict ? { 'stroke-dasharray': '6 4' } : {}),
-            class: 'plot-curve' + (hidden ? ' plot-curve-hidden' : ''),
+            class: 'plot-curve' + (hidden ? ' plot-curve-hidden' : '') + (entryItem.strict ? ' plot-inequality-open' : ''),
           }));
         } catch (error) {
           errors.push('f' + (index + 1) + ' · ' + error.message);
@@ -493,7 +496,6 @@ export function createGraphWorkspace(host, onChange) {
     if (!preserveStatus) status = '';
     output.textContent = errors.join(' ') || status || (outside.length
       ? outside.join(', ') + ' outside the y window. Use Zoom Fit.' : '');
-    highlightCurves();
     const geomData = data.geometry;
     if (geomData?.objects?.length) {
       const gLayer = svg('g', { class: 'plot-geometry' });
@@ -552,6 +554,7 @@ export function createGraphWorkspace(host, onChange) {
       stage.append(cLayer);
     }
     plot.replaceChildren(stage);
+    highlightCurves();
     drawMarker();
     drawTable();
   }

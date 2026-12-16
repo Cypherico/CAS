@@ -365,7 +365,7 @@ function focusEntry() {
   mirror.scrollLeft = entry.scrollLeft;
 }
 
-function drawHistory(rows, digits, variables) {
+function drawHistory(rows, digits, variables, settings = state.document?.settings ?? {}) {
   const bindings = Object.keys(variables).sort().join('\0');
   const reusable = visibleHistory && visibleDigits === digits && visibleBindings === bindings;
   const appended = reusable && rows.length === visibleHistory.length + 1 &&
@@ -390,7 +390,7 @@ function drawHistory(rows, digits, variables) {
       button.setAttribute('aria-label', (side ? 'Recall result ' : 'Recall expression ') + value);
       if (side && value.length <= 180) {
         button.append(mathDisplay(row.result, digits, null, variables));
-        const stepsList = deriveSteps(row.source, row.result, digits, variables, session.settings);
+        const stepsList = deriveSteps(row.source, row.result, digits, variables, settings);
         if (stepsList.length) {
           const sBtn = document.createElement('span');
           sBtn.role = 'button';
@@ -633,7 +633,7 @@ function render(nativeSelection = false) {
   if (calculator) drawExpression(variables);
   if (calculator) {
     if (visibleHistory !== calcPane.history || visibleDigits !== settings.digits) {
-      drawHistory(calcPane.history, settings.digits, variables);
+      drawHistory(calcPane.history, settings.digits, variables, settings);
       visibleHistory = calcPane.history;
       visibleDigits = settings.digits;
     }
@@ -812,7 +812,9 @@ function catalogEntries() {
   const commands = paletteMode === 'variables' ? Object.keys(linkedData().variables).sort()
     : [...catalog, ...statementCommands].sort((a, b) => a.localeCompare(b));
   $('commands').replaceChildren();
-  for (const name of commands.filter(name => name.toLowerCase().includes(query))) {
+  const rank = name => { const lower = name.toLowerCase(); return lower === query ? 0 : lower.startsWith(query) ? 1 : 2; };
+  const filtered = query ? commands.filter(name => name.toLowerCase().includes(query)).sort((a, b) => rank(a) - rank(b)) : commands;
+  for (const name of filtered) {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.command = name;

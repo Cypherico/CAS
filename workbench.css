@@ -655,3 +655,9 @@ dialog button:hover, #graph-page button:hover { background: #e3eff2; }
 .debug-bar { display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: #edf3fc; border: 1px solid #b9cef0; border-radius: 4px; margin-bottom: 6px; font-size: 12px; }
 .debug-bar button { padding: 2px 7px; border: 1px solid #b9cef0; background: #fff; border-radius: 3px; font-size: 11px; }
 .debug-info { flex: 1; font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 360px) {
+  .zone-navigation { grid-template-rows: repeat(3, 32px); }
+  .zone-navigation .key { height: 32px; }
+  .zone-arithmetic .digit { font-size: 13px; line-height: 1; }
+}
