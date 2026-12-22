@@ -2,6 +2,7 @@ import { hasStatCalculation, statCalculationFields } from '../statistics/stat-ca
 import { hasNonlinearRegression } from '../statistics/nonlinear-regression.mjs';
 import { hasInference, inferenceFields, inferenceDataFields, multipleRegressionFields } from '../statistics/inference.mjs';
 import { createPythonWorkspace } from '../python/python-workspace.mjs';
+import { compilePython } from '../python/python.mjs';
 import { createNotesWorkspace } from './notes-workspace.mjs';
 import { createGeometryWorkspace } from './geometry-workspace.mjs';
 import { createWidgetWorkspace } from './widget-workspace.mjs';
@@ -339,6 +340,10 @@ function dispatch(action) {
   scheduleRecovery(previous);
   render(action.nativeSelection);
   const ap = activePaneOf(pageOf(state)); if (native) native.updateMenus({ graph: ap.graph, sheet: ap.sheet, data: ap.data, python: ap.python, notes: ap.notes, geometry: ap.geometry, widget: ap.widget, program: ap.program });
+}
+
+function notify(notice = '', error = '') {
+  dispatch({ type: 'notify', notice, error });
 }
 
 function undoEntry(redo) {
@@ -1559,7 +1564,7 @@ function named(action) {
     const summary = vars.length
       ? vars.map(([k, v]) => `${k}(${(v.params || []).join(',')}) [${v.kind === 'prgm' ? 'Prgm' : 'Func'}]`).join(', ')
       : 'No stored functions or programs in this problem.';
-    setState({ ...state, notice: summary, error: '' });
+    notify(summary);
     return;
   }
   if (onPython() && python.edit(action)) return;
@@ -1753,30 +1758,30 @@ function named(action) {
       return;
     case 'global-undo': {
       const snap = docUndoStack.pop();
-      if (!snap) { setState({ ...state, notice: 'Nothing to undo.' }); return; }
+      if (!snap) { notify('Nothing to undo.'); return; }
       docRedoStack.push({ document: state.document, problem: state.problem, page: state.page });
       dispatch({ type: 'document', document: snap.document, skipUndo: true });
       const prob = Math.min(snap.problem, snap.document.problems.length - 1);
       const pg = Math.min(snap.page, snap.document.problems[prob].pages.length - 1);
       dispatch({ type: 'page', problem: prob, page: pg, skipUndo: true });
-      setState({ ...state, notice: 'Undid last change.' });
+      notify('Undid last change.');
       return;
     }
     case 'global-redo': {
       const snap = docRedoStack.pop();
-      if (!snap) { setState({ ...state, notice: 'Nothing to redo.' }); return; }
+      if (!snap) { notify('Nothing to redo.'); return; }
       docUndoStack.push({ document: state.document, problem: state.problem, page: state.page });
       dispatch({ type: 'document', document: snap.document, skipUndo: true });
       const prob = Math.min(snap.problem, snap.document.problems.length - 1);
       const pg = Math.min(snap.page, snap.document.problems[prob].pages.length - 1);
       dispatch({ type: 'page', problem: prob, page: pg, skipUndo: true });
-      setState({ ...state, notice: 'Redid change.' });
+      notify('Redid change.');
       return;
     }
     case 'export-doc': {
       const json = encodeDocument(state.document);
       triggerDownload('cas-document.cas.json', json, 'application/json');
-      setState({ ...state, notice: 'Exported cas-document.cas.json.' });
+      notify('Exported cas-document.cas.json.');
       return;
     }
     case 'import-doc': {
@@ -1790,9 +1795,9 @@ function named(action) {
           const text = await file.text();
           const doc = decodeDocument(text);
           dispatch({ type: 'document', document: doc });
-          setState({ ...state, notice: 'Imported ' + file.name + '.' });
+          notify('Imported ' + file.name + '.');
         } catch (err) {
-          setState({ ...state, error: 'Import failed: ' + err.message });
+          notify('', 'Import failed: ' + err.message);
         }
       };
       picker.click();
@@ -1801,41 +1806,41 @@ function named(action) {
     case 'export-svg': {
       const pane = activePaneOf(pageOf(state));
       const svg = pane.graph ? $('plot') : pane.geometry ? $('geometry-page').querySelector('svg') : pane.data ? $('data-page').querySelector('svg') : null;
-      if (!svg) { setState({ ...state, error: 'Switch to a Graph, Geometry, or Data & Statistics pane to export SVG.' }); return; }
+      if (!svg) { notify('', 'Switch to a Graph, Geometry, or Data & Statistics pane to export SVG.'); return; }
       triggerDownload('cas-view.svg', serializeSvgElement(svg), 'image/svg+xml');
-      setState({ ...state, notice: 'Exported cas-view.svg.' });
+      notify('Exported cas-view.svg.');
       return;
     }
     case 'export-png': {
       const pane = activePaneOf(pageOf(state));
       const svg = pane.graph ? $('plot') : pane.geometry ? $('geometry-page').querySelector('svg') : pane.data ? $('data-page').querySelector('svg') : null;
-      if (!svg) { setState({ ...state, error: 'Switch to a Graph, Geometry, or Data & Statistics pane to export PNG.' }); return; }
+      if (!svg) { notify('', 'Switch to a Graph, Geometry, or Data & Statistics pane to export PNG.'); return; }
       exportSvgAsPng(svg).then(dataUrl => {
         if (!dataUrl) return;
         const a = document.createElement('a');
         a.href = dataUrl;
         a.download = 'cas-view.png';
         a.click();
-        setState({ ...state, notice: 'Exported cas-view.png.' });
-      }).catch(err => setState({ ...state, error: 'PNG export failed: ' + err.message }));
+        notify('Exported cas-view.png.');
+      }).catch(err => notify('', 'PNG export failed: ' + err.message));
       return;
     }
- tutorSidebar.toggle(); return;
+    case 'tutor:toggle': tutorSidebar.toggle(); return;
     case 'tutor:setup': tutorSidebar.openSetup(); return;
     case 'export-markdown': {
       const pane = activePaneOf(pageOf(state));
       const md = pane.notes ? exportNotesMarkdown(pane.notes) : exportCalculatorMarkdown(pane.history, state.document.settings.digits);
-      if (!md) { setState({ ...state, error: 'No Notes or Calculator content to export.' }); return; }
+      if (!md) { notify('', 'No Notes or Calculator content to export.'); return; }
       triggerDownload('cas-export.md', md, 'text/markdown');
-      setState({ ...state, notice: 'Exported cas-export.md.' });
+      notify('Exported cas-export.md.');
       return;
     }
     case 'export-latex': {
       const pane = activePaneOf(pageOf(state));
       const tex = pane.notes ? exportNotesLatex(pane.notes) : exportCalculatorLatex(pane.history, state.document.settings.digits);
-      if (!tex) { setState({ ...state, error: 'No Notes or Calculator content to export.' }); return; }
+      if (!tex) { notify('', 'No Notes or Calculator content to export.'); return; }
       triggerDownload('cas-export.tex', tex, 'application/x-tex');
-      setState({ ...state, notice: 'Exported cas-export.tex.' });
+      notify('Exported cas-export.tex.');
       return;
     }
     case 'new':

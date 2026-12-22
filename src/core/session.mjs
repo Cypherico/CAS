@@ -206,6 +206,7 @@ export function reduce(state, action) {
       return applyInput({ ...state, document: { ...state.document, problems }, inScratch: false,
         pending: null, page: current.pages.length, undo: null }, '', 0);
     }
+    case 'notify': return { ...state, notice: action.notice ?? '', error: action.error ?? '' };
     default: return state;
   }
 }
