@@ -1,18 +1,28 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const features = read('compatibility/features.jsonl').trim().split('\n').map(JSON.parse);
+const features = [];
+read('compatibility/features.jsonl').split('\n').forEach((line, index) => {
+  if (!line.trim()) return;
+  try {
+    features.push(JSON.parse(line));
+  } catch (error) {
+    throw new Error('compatibility/features.jsonl line ' + (index + 1) + ' is not valid JSON: ' + error.message);
+  }
+});
 const sources = JSON.parse(read('references/sources.json'));
+const sourceIds = new Set(sources.map(({ id }) => id));
 const ids = new Set();
 const featureCounts = {};
 for (const feature of features) {
-  if (ids.has(feature.id) || !feature.tests || !feature.dependencies ||
-      !feature.sources.length || !feature.sources.every(({ source_id }) => sources.some(({ id }) => id === source_id))) {
-    throw new Error('Invalid feature record ' + feature.id);
-  }
-  if (['implemented', 'verified'].includes(feature.status) && !feature.tests.length) {
-    throw new Error('Missing test evidence for ' + feature.id);
-  }
+  const problems = [];
+  if (ids.has(feature.id)) problems.push('duplicate id');
+  if (!feature.tests) problems.push('missing tests');
+  else if (['implemented', 'verified'].includes(feature.status) && !feature.tests.length) problems.push('no test evidence for an ' + feature.status + ' feature');
+  if (!feature.dependencies) problems.push('missing dependencies');
+  if (!Array.isArray(feature.sources) || !feature.sources.length) problems.push('missing sources');
+  else for (const { source_id } of feature.sources) if (!sourceIds.has(source_id)) problems.push('unknown source ' + source_id);
+  if (problems.length) throw new Error('Invalid feature record ' + feature.id + ': ' + problems.join('; '));
   ids.add(feature.id);
   featureCounts[feature.status] = (featureCounts[feature.status] ?? 0) + 1;
 }
