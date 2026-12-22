@@ -33,7 +33,7 @@ export function createGraphWorkspace(host, onChange) {
   const sliders = get('graph-sliders'), sliderDialog = get('slider-dialog');
   const createSliders = get('create-sliders-dialog'), sliderOptions = get('create-sliders-options');
   const createForm = createSliders.querySelector('form');
-  let data, variables, settings, active, curves = [], toolMode = '', traceMarker = null, showTable = false, conicOverlay = null;
+  let data, variables, settings, active, curves = [], toolMode = '', traceMarker = null, showTable = false, conicOverlay = null, geomPending = [];
   const display = value => graphDisplay(value, settings?.graphDecimals);
   const coordinate = ({ x, y }) => '(' + display(x) + ', ' + display(y) + ')';
   const describe = item => {
@@ -659,7 +659,7 @@ export function createGraphWorkspace(host, onChange) {
       wireBtn.textContent = g3.view.wireframe ? 'Shaded' : 'Wireframe';
       wireBtn.title = 'Toggle 3D surface wireframe';
       wireBtn.addEventListener('click', () => {
-        update({ ...data, graph3d: { ...g3, view: { ...g3.view, wireframe: !g3.view.wireframe } } });
+        onChange({ ...data, graph3d: { ...g3, view: { ...g3.view, wireframe: !g3.view.wireframe } } });
       });
       const resetBtn = document.createElement('button');
       resetBtn.type = 'button';
@@ -667,7 +667,7 @@ export function createGraphWorkspace(host, onChange) {
       resetBtn.title = 'Reset 3D camera and bounds';
       resetBtn.addEventListener('click', () => {
         const def = emptyGraph3d();
-        update({ ...data, graph3d: { ...g3, window: def.window, view: { ...def.view, wireframe: Boolean(g3.view.wireframe) } } });
+        onChange({ ...data, graph3d: { ...g3, window: def.window, view: { ...def.view, wireframe: Boolean(g3.view.wireframe) } } });
       });
       bar3d.append(wireBtn, resetBtn);
       expressions.append(bar3d);
@@ -684,13 +684,13 @@ export function createGraphWorkspace(host, onChange) {
         input.addEventListener('change', () => {
           const nextExprs = [...g3.expressions];
           nextExprs[index] = input.value;
-          update({ ...data, graph3d: { ...g3, expressions: nextExprs } });
+          onChange({ ...data, graph3d: { ...g3, expressions: nextExprs } });
         });
         row.addEventListener('submit', e => {
           e.preventDefault();
           const nextExprs = [...g3.expressions];
           nextExprs[index] = input.value;
-          update({ ...data, graph3d: { ...g3, expressions: nextExprs } });
+          onChange({ ...data, graph3d: { ...g3, expressions: nextExprs } });
         });
         label.append(name, input);
         row.append(label);
@@ -1110,63 +1110,6 @@ export function createGraphWorkspace(host, onChange) {
     } else if (object?.type === 'slider') {
       setStatus('Slider ' + object.name);
     }
-    const geomData = data.geometry;
-    if (geomData?.objects?.length) {
-      const gLayer = svg('g', { class: 'plot-geometry' });
-      const ptMap = new Map(geomData.objects.filter(o => o.kind === 'point').map(o => [o.id, o]));
-      for (const obj of geomData.objects) {
-        if (obj.kind === 'segment' || obj.kind === 'line' || obj.kind === 'ray' || obj.kind === 'vector') {
-          const a = ptMap.get(obj.a), b = ptMap.get(obj.b);
-          if (!a || !b) continue;
-          let x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
-          const dx = b.x - a.x, dy = b.y - a.y;
-          if (obj.kind === 'line' && (dx || dy)) {
-            x1 = a.x - dx * 50; y1 = a.y - dy * 50;
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          } else if (obj.kind === 'ray' && (dx || dy)) {
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          }
-          gLayer.append(svg('line', { x1: x(x1), y1: y(y1), x2: x(x2), y2: y(y2),
-            stroke: '#16607a', 'stroke-width': 1.7 }));
-          if (obj.kind === 'vector' && (dx || dy)) {
-            const ang = Math.atan2(y(b.y) - y(a.y), x(b.x) - x(a.x));
-            const px = x(b.x), py = y(b.y);
-            const h1x = px - 9 * Math.cos(ang - 0.4), h1y = py - 9 * Math.sin(ang - 0.4);
-            const h2x = px - 9 * Math.cos(ang + 0.4), h2y = py - 9 * Math.sin(ang + 0.4);
-            gLayer.append(svg('polygon', { points: `${px},${py} ${h1x},${h1y} ${h2x},${h2y}`, fill: '#16607a' }));
-          }
-        } else if (obj.kind === 'circle') {
-          const c = ptMap.get(obj.center), e = ptMap.get(obj.edge);
-          if (!c || !e) continue;
-          const rx = Math.abs(x(c.x + Math.hypot(e.x - c.x, e.y - c.y)) - x(c.x));
-          const ry = Math.abs(y(c.y + Math.hypot(e.x - c.x, e.y - c.y)) - y(c.y));
-          gLayer.append(svg('ellipse', { cx: x(c.x), cy: y(c.y), rx, ry, fill: 'none', stroke: '#16607a', 'stroke-width': 1.7 }));
-        }
-      }
-      for (const obj of geomData.objects) {
-        if (obj.kind !== 'point') continue;
-        gLayer.append(svg('circle', { cx: x(obj.x), cy: y(obj.y), r: 4, fill: '#16607a', stroke: '#fff', 'stroke-width': 1.2 }));
-        if (obj.label) {
-          const lbl = svg('text', { x: x(obj.x) + 6, y: y(obj.y) - 6, class: 'plot-label' });
-          lbl.textContent = `${obj.label} (${graphDisplay(obj.x, 2)}, ${graphDisplay(obj.y, 2)})`;
-          gLayer.append(lbl);
-        }
-      }
-      plot.append(gLayer);
-    }
-    if (conicOverlay) {
-      const cLayer = svg('g', { class: 'plot-conic' });
-      const addConicPt = (pt, label, color) => {
-        if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
-        cLayer.append(svg('circle', { cx: x(pt.x), cy: y(pt.y), r: 4.5, fill: color, stroke: '#fff', 'stroke-width': 1.2 }));
-        const t = svg('text', { x: x(pt.x) + 6, y: y(pt.y) - 6, class: 'plot-label' });
-        t.textContent = `${label} (${graphDisplay(pt.x, 2)}, ${graphDisplay(pt.y, 2)})`;
-        cLayer.append(t);
-      };
-      addConicPt(conicOverlay.center || conicOverlay.vertex, conicOverlay.vertex ? 'V' : 'C', '#c0392b');
-      (conicOverlay.foci || []).forEach((f, idx) => addConicPt(f, 'F' + (idx + 1), '#1b7a4b'));
-      plot.append(cLayer);
-    }
     drawMarker();
   }
 
@@ -1218,63 +1161,6 @@ export function createGraphWorkspace(host, onChange) {
 
   function openTool(mode, traceX) {
     closeTool();
-    const geomData = data.geometry;
-    if (geomData?.objects?.length) {
-      const gLayer = svg('g', { class: 'plot-geometry' });
-      const ptMap = new Map(geomData.objects.filter(o => o.kind === 'point').map(o => [o.id, o]));
-      for (const obj of geomData.objects) {
-        if (obj.kind === 'segment' || obj.kind === 'line' || obj.kind === 'ray' || obj.kind === 'vector') {
-          const a = ptMap.get(obj.a), b = ptMap.get(obj.b);
-          if (!a || !b) continue;
-          let x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
-          const dx = b.x - a.x, dy = b.y - a.y;
-          if (obj.kind === 'line' && (dx || dy)) {
-            x1 = a.x - dx * 50; y1 = a.y - dy * 50;
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          } else if (obj.kind === 'ray' && (dx || dy)) {
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          }
-          gLayer.append(svg('line', { x1: x(x1), y1: y(y1), x2: x(x2), y2: y(y2),
-            stroke: '#16607a', 'stroke-width': 1.7 }));
-          if (obj.kind === 'vector' && (dx || dy)) {
-            const ang = Math.atan2(y(b.y) - y(a.y), x(b.x) - x(a.x));
-            const px = x(b.x), py = y(b.y);
-            const h1x = px - 9 * Math.cos(ang - 0.4), h1y = py - 9 * Math.sin(ang - 0.4);
-            const h2x = px - 9 * Math.cos(ang + 0.4), h2y = py - 9 * Math.sin(ang + 0.4);
-            gLayer.append(svg('polygon', { points: `${px},${py} ${h1x},${h1y} ${h2x},${h2y}`, fill: '#16607a' }));
-          }
-        } else if (obj.kind === 'circle') {
-          const c = ptMap.get(obj.center), e = ptMap.get(obj.edge);
-          if (!c || !e) continue;
-          const rx = Math.abs(x(c.x + Math.hypot(e.x - c.x, e.y - c.y)) - x(c.x));
-          const ry = Math.abs(y(c.y + Math.hypot(e.x - c.x, e.y - c.y)) - y(c.y));
-          gLayer.append(svg('ellipse', { cx: x(c.x), cy: y(c.y), rx, ry, fill: 'none', stroke: '#16607a', 'stroke-width': 1.7 }));
-        }
-      }
-      for (const obj of geomData.objects) {
-        if (obj.kind !== 'point') continue;
-        gLayer.append(svg('circle', { cx: x(obj.x), cy: y(obj.y), r: 4, fill: '#16607a', stroke: '#fff', 'stroke-width': 1.2 }));
-        if (obj.label) {
-          const lbl = svg('text', { x: x(obj.x) + 6, y: y(obj.y) - 6, class: 'plot-label' });
-          lbl.textContent = `${obj.label} (${graphDisplay(obj.x, 2)}, ${graphDisplay(obj.y, 2)})`;
-          gLayer.append(lbl);
-        }
-      }
-      plot.append(gLayer);
-    }
-    if (conicOverlay) {
-      const cLayer = svg('g', { class: 'plot-conic' });
-      const addConicPt = (pt, label, color) => {
-        if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
-        cLayer.append(svg('circle', { cx: x(pt.x), cy: y(pt.y), r: 4.5, fill: color, stroke: '#fff', 'stroke-width': 1.2 }));
-        const t = svg('text', { x: x(pt.x) + 6, y: y(pt.y) - 6, class: 'plot-label' });
-        t.textContent = `${label} (${graphDisplay(pt.x, 2)}, ${graphDisplay(pt.y, 2)})`;
-        cLayer.append(t);
-      };
-      addConicPt(conicOverlay.center || conicOverlay.vertex, conicOverlay.vertex ? 'V' : 'C', '#c0392b');
-      (conicOverlay.foci || []).forEach((f, idx) => addConicPt(f, 'F' + (idx + 1), '#1b7a4b'));
-      plot.append(cLayer);
-    }
     drawMarker();
     if (!mode) { plot.focus({ preventScroll: true }); return; }
     if (mode === 'visibility') {
@@ -1427,63 +1313,6 @@ export function createGraphWorkspace(host, onChange) {
         if (mode === 'trace') {
           traceMarker = { x: values.x, y: evaluateGraph(fn, values.x) };
           setStatus(title.textContent + ' · ' + coordinate(traceMarker));
-          const geomData = data.geometry;
-    if (geomData?.objects?.length) {
-      const gLayer = svg('g', { class: 'plot-geometry' });
-      const ptMap = new Map(geomData.objects.filter(o => o.kind === 'point').map(o => [o.id, o]));
-      for (const obj of geomData.objects) {
-        if (obj.kind === 'segment' || obj.kind === 'line' || obj.kind === 'ray' || obj.kind === 'vector') {
-          const a = ptMap.get(obj.a), b = ptMap.get(obj.b);
-          if (!a || !b) continue;
-          let x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
-          const dx = b.x - a.x, dy = b.y - a.y;
-          if (obj.kind === 'line' && (dx || dy)) {
-            x1 = a.x - dx * 50; y1 = a.y - dy * 50;
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          } else if (obj.kind === 'ray' && (dx || dy)) {
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          }
-          gLayer.append(svg('line', { x1: x(x1), y1: y(y1), x2: x(x2), y2: y(y2),
-            stroke: '#16607a', 'stroke-width': 1.7 }));
-          if (obj.kind === 'vector' && (dx || dy)) {
-            const ang = Math.atan2(y(b.y) - y(a.y), x(b.x) - x(a.x));
-            const px = x(b.x), py = y(b.y);
-            const h1x = px - 9 * Math.cos(ang - 0.4), h1y = py - 9 * Math.sin(ang - 0.4);
-            const h2x = px - 9 * Math.cos(ang + 0.4), h2y = py - 9 * Math.sin(ang + 0.4);
-            gLayer.append(svg('polygon', { points: `${px},${py} ${h1x},${h1y} ${h2x},${h2y}`, fill: '#16607a' }));
-          }
-        } else if (obj.kind === 'circle') {
-          const c = ptMap.get(obj.center), e = ptMap.get(obj.edge);
-          if (!c || !e) continue;
-          const rx = Math.abs(x(c.x + Math.hypot(e.x - c.x, e.y - c.y)) - x(c.x));
-          const ry = Math.abs(y(c.y + Math.hypot(e.x - c.x, e.y - c.y)) - y(c.y));
-          gLayer.append(svg('ellipse', { cx: x(c.x), cy: y(c.y), rx, ry, fill: 'none', stroke: '#16607a', 'stroke-width': 1.7 }));
-        }
-      }
-      for (const obj of geomData.objects) {
-        if (obj.kind !== 'point') continue;
-        gLayer.append(svg('circle', { cx: x(obj.x), cy: y(obj.y), r: 4, fill: '#16607a', stroke: '#fff', 'stroke-width': 1.2 }));
-        if (obj.label) {
-          const lbl = svg('text', { x: x(obj.x) + 6, y: y(obj.y) - 6, class: 'plot-label' });
-          lbl.textContent = `${obj.label} (${graphDisplay(obj.x, 2)}, ${graphDisplay(obj.y, 2)})`;
-          gLayer.append(lbl);
-        }
-      }
-      plot.append(gLayer);
-    }
-    if (conicOverlay) {
-      const cLayer = svg('g', { class: 'plot-conic' });
-      const addConicPt = (pt, label, color) => {
-        if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
-        cLayer.append(svg('circle', { cx: x(pt.x), cy: y(pt.y), r: 4.5, fill: color, stroke: '#fff', 'stroke-width': 1.2 }));
-        const t = svg('text', { x: x(pt.x) + 6, y: y(pt.y) - 6, class: 'plot-label' });
-        t.textContent = `${label} (${graphDisplay(pt.x, 2)}, ${graphDisplay(pt.y, 2)})`;
-        cLayer.append(t);
-      };
-      addConicPt(conicOverlay.center || conicOverlay.vertex, conicOverlay.vertex ? 'V' : 'C', '#c0392b');
-      (conicOverlay.foci || []).forEach((f, idx) => addConicPt(f, 'F' + (idx + 1), '#1b7a4b'));
-      plot.append(cLayer);
-    }
     drawMarker();
           return;
         }
@@ -1513,63 +1342,6 @@ export function createGraphWorkspace(host, onChange) {
       } catch (error) {
         setStatus(error.message);
         if (boundedMode() || mode === 'tangent') boundPrompt();
-        const geomData = data.geometry;
-    if (geomData?.objects?.length) {
-      const gLayer = svg('g', { class: 'plot-geometry' });
-      const ptMap = new Map(geomData.objects.filter(o => o.kind === 'point').map(o => [o.id, o]));
-      for (const obj of geomData.objects) {
-        if (obj.kind === 'segment' || obj.kind === 'line' || obj.kind === 'ray' || obj.kind === 'vector') {
-          const a = ptMap.get(obj.a), b = ptMap.get(obj.b);
-          if (!a || !b) continue;
-          let x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
-          const dx = b.x - a.x, dy = b.y - a.y;
-          if (obj.kind === 'line' && (dx || dy)) {
-            x1 = a.x - dx * 50; y1 = a.y - dy * 50;
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          } else if (obj.kind === 'ray' && (dx || dy)) {
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          }
-          gLayer.append(svg('line', { x1: x(x1), y1: y(y1), x2: x(x2), y2: y(y2),
-            stroke: '#16607a', 'stroke-width': 1.7 }));
-          if (obj.kind === 'vector' && (dx || dy)) {
-            const ang = Math.atan2(y(b.y) - y(a.y), x(b.x) - x(a.x));
-            const px = x(b.x), py = y(b.y);
-            const h1x = px - 9 * Math.cos(ang - 0.4), h1y = py - 9 * Math.sin(ang - 0.4);
-            const h2x = px - 9 * Math.cos(ang + 0.4), h2y = py - 9 * Math.sin(ang + 0.4);
-            gLayer.append(svg('polygon', { points: `${px},${py} ${h1x},${h1y} ${h2x},${h2y}`, fill: '#16607a' }));
-          }
-        } else if (obj.kind === 'circle') {
-          const c = ptMap.get(obj.center), e = ptMap.get(obj.edge);
-          if (!c || !e) continue;
-          const rx = Math.abs(x(c.x + Math.hypot(e.x - c.x, e.y - c.y)) - x(c.x));
-          const ry = Math.abs(y(c.y + Math.hypot(e.x - c.x, e.y - c.y)) - y(c.y));
-          gLayer.append(svg('ellipse', { cx: x(c.x), cy: y(c.y), rx, ry, fill: 'none', stroke: '#16607a', 'stroke-width': 1.7 }));
-        }
-      }
-      for (const obj of geomData.objects) {
-        if (obj.kind !== 'point') continue;
-        gLayer.append(svg('circle', { cx: x(obj.x), cy: y(obj.y), r: 4, fill: '#16607a', stroke: '#fff', 'stroke-width': 1.2 }));
-        if (obj.label) {
-          const lbl = svg('text', { x: x(obj.x) + 6, y: y(obj.y) - 6, class: 'plot-label' });
-          lbl.textContent = `${obj.label} (${graphDisplay(obj.x, 2)}, ${graphDisplay(obj.y, 2)})`;
-          gLayer.append(lbl);
-        }
-      }
-      plot.append(gLayer);
-    }
-    if (conicOverlay) {
-      const cLayer = svg('g', { class: 'plot-conic' });
-      const addConicPt = (pt, label, color) => {
-        if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
-        cLayer.append(svg('circle', { cx: x(pt.x), cy: y(pt.y), r: 4.5, fill: color, stroke: '#fff', 'stroke-width': 1.2 }));
-        const t = svg('text', { x: x(pt.x) + 6, y: y(pt.y) - 6, class: 'plot-label' });
-        t.textContent = `${label} (${graphDisplay(pt.x, 2)}, ${graphDisplay(pt.y, 2)})`;
-        cLayer.append(t);
-      };
-      addConicPt(conicOverlay.center || conicOverlay.vertex, conicOverlay.vertex ? 'V' : 'C', '#c0392b');
-      (conicOverlay.foci || []).forEach((f, idx) => addConicPt(f, 'F' + (idx + 1), '#1b7a4b'));
-      plot.append(cLayer);
-    }
     drawMarker();
       }
     });
@@ -1626,63 +1398,6 @@ export function createGraphWorkspace(host, onChange) {
       bound = x;
       form.elements.namedItem('Lower bound').value = graphInput(x);
       boundPrompt();
-      const geomData = data.geometry;
-    if (geomData?.objects?.length) {
-      const gLayer = svg('g', { class: 'plot-geometry' });
-      const ptMap = new Map(geomData.objects.filter(o => o.kind === 'point').map(o => [o.id, o]));
-      for (const obj of geomData.objects) {
-        if (obj.kind === 'segment' || obj.kind === 'line' || obj.kind === 'ray' || obj.kind === 'vector') {
-          const a = ptMap.get(obj.a), b = ptMap.get(obj.b);
-          if (!a || !b) continue;
-          let x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
-          const dx = b.x - a.x, dy = b.y - a.y;
-          if (obj.kind === 'line' && (dx || dy)) {
-            x1 = a.x - dx * 50; y1 = a.y - dy * 50;
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          } else if (obj.kind === 'ray' && (dx || dy)) {
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          }
-          gLayer.append(svg('line', { x1: x(x1), y1: y(y1), x2: x(x2), y2: y(y2),
-            stroke: '#16607a', 'stroke-width': 1.7 }));
-          if (obj.kind === 'vector' && (dx || dy)) {
-            const ang = Math.atan2(y(b.y) - y(a.y), x(b.x) - x(a.x));
-            const px = x(b.x), py = y(b.y);
-            const h1x = px - 9 * Math.cos(ang - 0.4), h1y = py - 9 * Math.sin(ang - 0.4);
-            const h2x = px - 9 * Math.cos(ang + 0.4), h2y = py - 9 * Math.sin(ang + 0.4);
-            gLayer.append(svg('polygon', { points: `${px},${py} ${h1x},${h1y} ${h2x},${h2y}`, fill: '#16607a' }));
-          }
-        } else if (obj.kind === 'circle') {
-          const c = ptMap.get(obj.center), e = ptMap.get(obj.edge);
-          if (!c || !e) continue;
-          const rx = Math.abs(x(c.x + Math.hypot(e.x - c.x, e.y - c.y)) - x(c.x));
-          const ry = Math.abs(y(c.y + Math.hypot(e.x - c.x, e.y - c.y)) - y(c.y));
-          gLayer.append(svg('ellipse', { cx: x(c.x), cy: y(c.y), rx, ry, fill: 'none', stroke: '#16607a', 'stroke-width': 1.7 }));
-        }
-      }
-      for (const obj of geomData.objects) {
-        if (obj.kind !== 'point') continue;
-        gLayer.append(svg('circle', { cx: x(obj.x), cy: y(obj.y), r: 4, fill: '#16607a', stroke: '#fff', 'stroke-width': 1.2 }));
-        if (obj.label) {
-          const lbl = svg('text', { x: x(obj.x) + 6, y: y(obj.y) - 6, class: 'plot-label' });
-          lbl.textContent = `${obj.label} (${graphDisplay(obj.x, 2)}, ${graphDisplay(obj.y, 2)})`;
-          gLayer.append(lbl);
-        }
-      }
-      plot.append(gLayer);
-    }
-    if (conicOverlay) {
-      const cLayer = svg('g', { class: 'plot-conic' });
-      const addConicPt = (pt, label, color) => {
-        if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
-        cLayer.append(svg('circle', { cx: x(pt.x), cy: y(pt.y), r: 4.5, fill: color, stroke: '#fff', 'stroke-width': 1.2 }));
-        const t = svg('text', { x: x(pt.x) + 6, y: y(pt.y) - 6, class: 'plot-label' });
-        t.textContent = `${label} (${graphDisplay(pt.x, 2)}, ${graphDisplay(pt.y, 2)})`;
-        cLayer.append(t);
-      };
-      addConicPt(conicOverlay.center || conicOverlay.vertex, conicOverlay.vertex ? 'V' : 'C', '#c0392b');
-      (conicOverlay.foci || []).forEach((f, idx) => addConicPt(f, 'F' + (idx + 1), '#1b7a4b'));
-      plot.append(cLayer);
-    }
     drawMarker();
     } else {
       const low = Math.min(bound, x), high = Math.max(bound, x);
@@ -1707,63 +1422,6 @@ export function createGraphWorkspace(host, onChange) {
       x: drag.offset.x + (point.u - drag.u) * width,
       y: drag.offset.y + (point.v - drag.v) * height,
     };
-    const geomData = data.geometry;
-    if (geomData?.objects?.length) {
-      const gLayer = svg('g', { class: 'plot-geometry' });
-      const ptMap = new Map(geomData.objects.filter(o => o.kind === 'point').map(o => [o.id, o]));
-      for (const obj of geomData.objects) {
-        if (obj.kind === 'segment' || obj.kind === 'line' || obj.kind === 'ray' || obj.kind === 'vector') {
-          const a = ptMap.get(obj.a), b = ptMap.get(obj.b);
-          if (!a || !b) continue;
-          let x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
-          const dx = b.x - a.x, dy = b.y - a.y;
-          if (obj.kind === 'line' && (dx || dy)) {
-            x1 = a.x - dx * 50; y1 = a.y - dy * 50;
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          } else if (obj.kind === 'ray' && (dx || dy)) {
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          }
-          gLayer.append(svg('line', { x1: x(x1), y1: y(y1), x2: x(x2), y2: y(y2),
-            stroke: '#16607a', 'stroke-width': 1.7 }));
-          if (obj.kind === 'vector' && (dx || dy)) {
-            const ang = Math.atan2(y(b.y) - y(a.y), x(b.x) - x(a.x));
-            const px = x(b.x), py = y(b.y);
-            const h1x = px - 9 * Math.cos(ang - 0.4), h1y = py - 9 * Math.sin(ang - 0.4);
-            const h2x = px - 9 * Math.cos(ang + 0.4), h2y = py - 9 * Math.sin(ang + 0.4);
-            gLayer.append(svg('polygon', { points: `${px},${py} ${h1x},${h1y} ${h2x},${h2y}`, fill: '#16607a' }));
-          }
-        } else if (obj.kind === 'circle') {
-          const c = ptMap.get(obj.center), e = ptMap.get(obj.edge);
-          if (!c || !e) continue;
-          const rx = Math.abs(x(c.x + Math.hypot(e.x - c.x, e.y - c.y)) - x(c.x));
-          const ry = Math.abs(y(c.y + Math.hypot(e.x - c.x, e.y - c.y)) - y(c.y));
-          gLayer.append(svg('ellipse', { cx: x(c.x), cy: y(c.y), rx, ry, fill: 'none', stroke: '#16607a', 'stroke-width': 1.7 }));
-        }
-      }
-      for (const obj of geomData.objects) {
-        if (obj.kind !== 'point') continue;
-        gLayer.append(svg('circle', { cx: x(obj.x), cy: y(obj.y), r: 4, fill: '#16607a', stroke: '#fff', 'stroke-width': 1.2 }));
-        if (obj.label) {
-          const lbl = svg('text', { x: x(obj.x) + 6, y: y(obj.y) - 6, class: 'plot-label' });
-          lbl.textContent = `${obj.label} (${graphDisplay(obj.x, 2)}, ${graphDisplay(obj.y, 2)})`;
-          gLayer.append(lbl);
-        }
-      }
-      plot.append(gLayer);
-    }
-    if (conicOverlay) {
-      const cLayer = svg('g', { class: 'plot-conic' });
-      const addConicPt = (pt, label, color) => {
-        if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
-        cLayer.append(svg('circle', { cx: x(pt.x), cy: y(pt.y), r: 4.5, fill: color, stroke: '#fff', 'stroke-width': 1.2 }));
-        const t = svg('text', { x: x(pt.x) + 6, y: y(pt.y) - 6, class: 'plot-label' });
-        t.textContent = `${label} (${graphDisplay(pt.x, 2)}, ${graphDisplay(pt.y, 2)})`;
-        cLayer.append(t);
-      };
-      addConicPt(conicOverlay.center || conicOverlay.vertex, conicOverlay.vertex ? 'V' : 'C', '#c0392b');
-      (conicOverlay.foci || []).forEach((f, idx) => addConicPt(f, 'F' + (idx + 1), '#1b7a4b'));
-      plot.append(cLayer);
-    }
     drawMarker();
   }
   function hitMeasurement(event) {
@@ -1942,7 +1600,7 @@ export function createGraphWorkspace(host, onChange) {
         const nextG3 = { ...g3, view: { ...g3.view, azimuth, elevation } };
         drag = null;
         plot.classList.remove('panning', 'moving-label');
-        update({ ...data, graph3d: nextG3 });
+        onChange({ ...data, graph3d: nextG3 });
         return;
       }
       drag = null;
@@ -1999,7 +1657,7 @@ export function createGraphWorkspace(host, onChange) {
       const g3 = data.graph3d ?? emptyGraph3d();
       const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? plot.clientHeight : 1;
       const delta = Math.max(-0.34, Math.min(0.34, event.deltaY * multiplier * 0.0015));
-      update({ ...data, graph3d: { ...g3, view: zoomView3d(g3.view, Math.exp(-delta)) } });
+      onChange({ ...data, graph3d: { ...g3, view: zoomView3d(g3.view, Math.exp(-delta)) } });
       return;
     }
     const { u, v } = viewportPosition(event);
@@ -2041,63 +1699,6 @@ export function createGraphWorkspace(host, onChange) {
         const x = (hover ?? (w.xMin + w.xMax) / 2) + (w.xMax - w.xMin) / 100 * (event.key === 'ArrowLeft' ? -1 : 1);
         hover = Math.max(w.xMin, Math.min(w.xMax, x));
         setStatus('x = ' + display(hover));
-        const geomData = data.geometry;
-    if (geomData?.objects?.length) {
-      const gLayer = svg('g', { class: 'plot-geometry' });
-      const ptMap = new Map(geomData.objects.filter(o => o.kind === 'point').map(o => [o.id, o]));
-      for (const obj of geomData.objects) {
-        if (obj.kind === 'segment' || obj.kind === 'line' || obj.kind === 'ray' || obj.kind === 'vector') {
-          const a = ptMap.get(obj.a), b = ptMap.get(obj.b);
-          if (!a || !b) continue;
-          let x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
-          const dx = b.x - a.x, dy = b.y - a.y;
-          if (obj.kind === 'line' && (dx || dy)) {
-            x1 = a.x - dx * 50; y1 = a.y - dy * 50;
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          } else if (obj.kind === 'ray' && (dx || dy)) {
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          }
-          gLayer.append(svg('line', { x1: x(x1), y1: y(y1), x2: x(x2), y2: y(y2),
-            stroke: '#16607a', 'stroke-width': 1.7 }));
-          if (obj.kind === 'vector' && (dx || dy)) {
-            const ang = Math.atan2(y(b.y) - y(a.y), x(b.x) - x(a.x));
-            const px = x(b.x), py = y(b.y);
-            const h1x = px - 9 * Math.cos(ang - 0.4), h1y = py - 9 * Math.sin(ang - 0.4);
-            const h2x = px - 9 * Math.cos(ang + 0.4), h2y = py - 9 * Math.sin(ang + 0.4);
-            gLayer.append(svg('polygon', { points: `${px},${py} ${h1x},${h1y} ${h2x},${h2y}`, fill: '#16607a' }));
-          }
-        } else if (obj.kind === 'circle') {
-          const c = ptMap.get(obj.center), e = ptMap.get(obj.edge);
-          if (!c || !e) continue;
-          const rx = Math.abs(x(c.x + Math.hypot(e.x - c.x, e.y - c.y)) - x(c.x));
-          const ry = Math.abs(y(c.y + Math.hypot(e.x - c.x, e.y - c.y)) - y(c.y));
-          gLayer.append(svg('ellipse', { cx: x(c.x), cy: y(c.y), rx, ry, fill: 'none', stroke: '#16607a', 'stroke-width': 1.7 }));
-        }
-      }
-      for (const obj of geomData.objects) {
-        if (obj.kind !== 'point') continue;
-        gLayer.append(svg('circle', { cx: x(obj.x), cy: y(obj.y), r: 4, fill: '#16607a', stroke: '#fff', 'stroke-width': 1.2 }));
-        if (obj.label) {
-          const lbl = svg('text', { x: x(obj.x) + 6, y: y(obj.y) - 6, class: 'plot-label' });
-          lbl.textContent = `${obj.label} (${graphDisplay(obj.x, 2)}, ${graphDisplay(obj.y, 2)})`;
-          gLayer.append(lbl);
-        }
-      }
-      plot.append(gLayer);
-    }
-    if (conicOverlay) {
-      const cLayer = svg('g', { class: 'plot-conic' });
-      const addConicPt = (pt, label, color) => {
-        if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
-        cLayer.append(svg('circle', { cx: x(pt.x), cy: y(pt.y), r: 4.5, fill: color, stroke: '#fff', 'stroke-width': 1.2 }));
-        const t = svg('text', { x: x(pt.x) + 6, y: y(pt.y) - 6, class: 'plot-label' });
-        t.textContent = `${label} (${graphDisplay(pt.x, 2)}, ${graphDisplay(pt.y, 2)})`;
-        cLayer.append(t);
-      };
-      addConicPt(conicOverlay.center || conicOverlay.vertex, conicOverlay.vertex ? 'V' : 'C', '#c0392b');
-      (conicOverlay.foci || []).forEach((f, idx) => addConicPt(f, 'F' + (idx + 1), '#1b7a4b'));
-      plot.append(cLayer);
-    }
     drawMarker();
       }
     } else if (!toolMode && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
@@ -2114,63 +1715,6 @@ export function createGraphWorkspace(host, onChange) {
 
   function fitData() {
     closeTool();
-    const geomData = data.geometry;
-    if (geomData?.objects?.length) {
-      const gLayer = svg('g', { class: 'plot-geometry' });
-      const ptMap = new Map(geomData.objects.filter(o => o.kind === 'point').map(o => [o.id, o]));
-      for (const obj of geomData.objects) {
-        if (obj.kind === 'segment' || obj.kind === 'line' || obj.kind === 'ray' || obj.kind === 'vector') {
-          const a = ptMap.get(obj.a), b = ptMap.get(obj.b);
-          if (!a || !b) continue;
-          let x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
-          const dx = b.x - a.x, dy = b.y - a.y;
-          if (obj.kind === 'line' && (dx || dy)) {
-            x1 = a.x - dx * 50; y1 = a.y - dy * 50;
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          } else if (obj.kind === 'ray' && (dx || dy)) {
-            x2 = a.x + dx * 50; y2 = a.y + dy * 50;
-          }
-          gLayer.append(svg('line', { x1: x(x1), y1: y(y1), x2: x(x2), y2: y(y2),
-            stroke: '#16607a', 'stroke-width': 1.7 }));
-          if (obj.kind === 'vector' && (dx || dy)) {
-            const ang = Math.atan2(y(b.y) - y(a.y), x(b.x) - x(a.x));
-            const px = x(b.x), py = y(b.y);
-            const h1x = px - 9 * Math.cos(ang - 0.4), h1y = py - 9 * Math.sin(ang - 0.4);
-            const h2x = px - 9 * Math.cos(ang + 0.4), h2y = py - 9 * Math.sin(ang + 0.4);
-            gLayer.append(svg('polygon', { points: `${px},${py} ${h1x},${h1y} ${h2x},${h2y}`, fill: '#16607a' }));
-          }
-        } else if (obj.kind === 'circle') {
-          const c = ptMap.get(obj.center), e = ptMap.get(obj.edge);
-          if (!c || !e) continue;
-          const rx = Math.abs(x(c.x + Math.hypot(e.x - c.x, e.y - c.y)) - x(c.x));
-          const ry = Math.abs(y(c.y + Math.hypot(e.x - c.x, e.y - c.y)) - y(c.y));
-          gLayer.append(svg('ellipse', { cx: x(c.x), cy: y(c.y), rx, ry, fill: 'none', stroke: '#16607a', 'stroke-width': 1.7 }));
-        }
-      }
-      for (const obj of geomData.objects) {
-        if (obj.kind !== 'point') continue;
-        gLayer.append(svg('circle', { cx: x(obj.x), cy: y(obj.y), r: 4, fill: '#16607a', stroke: '#fff', 'stroke-width': 1.2 }));
-        if (obj.label) {
-          const lbl = svg('text', { x: x(obj.x) + 6, y: y(obj.y) - 6, class: 'plot-label' });
-          lbl.textContent = `${obj.label} (${graphDisplay(obj.x, 2)}, ${graphDisplay(obj.y, 2)})`;
-          gLayer.append(lbl);
-        }
-      }
-      plot.append(gLayer);
-    }
-    if (conicOverlay) {
-      const cLayer = svg('g', { class: 'plot-conic' });
-      const addConicPt = (pt, label, color) => {
-        if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
-        cLayer.append(svg('circle', { cx: x(pt.x), cy: y(pt.y), r: 4.5, fill: color, stroke: '#fff', 'stroke-width': 1.2 }));
-        const t = svg('text', { x: x(pt.x) + 6, y: y(pt.y) - 6, class: 'plot-label' });
-        t.textContent = `${label} (${graphDisplay(pt.x, 2)}, ${graphDisplay(pt.y, 2)})`;
-        cLayer.append(t);
-      };
-      addConicPt(conicOverlay.center || conicOverlay.vertex, conicOverlay.vertex ? 'V' : 'C', '#c0392b');
-      (conicOverlay.foci || []).forEach((f, idx) => addConicPt(f, 'F' + (idx + 1), '#1b7a4b'));
-      plot.append(cLayer);
-    }
     drawMarker();
     const points = scatterPoints();
     if (!points.length) { setStatus('Add two lists to make a scatter plot first.'); return; }
